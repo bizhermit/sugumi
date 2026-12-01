@@ -1,3 +1,7 @@
+import type { InferShape, ObjectOptions, ObjectSchema, Shape } from "../lib/_shared/schema/object.ts";
+import type { ParseOptions } from "../lib/_shared/schema/schema.ts";
+import { validateForm, type FormResult } from "./_shared/form.ts";
+import { appSlot } from "./context.ts";
 import { HttpError } from "./http-error.ts";
 import { slot } from "./slot.ts";
 
@@ -49,4 +53,43 @@ export async function readForm(req: Request, options: ReadFormOptions = {}): Pro
   } catch (err) {
     throw new HttpError(400, "フォームを解析できません。", { cause: err });
   }
+}
+
+export type ValidateRequestFormOptions = Pick<ParseOptions, "data"> & {
+  /**
+   * trueなら、スキーマに無い項目の名前をリクエストのロガーに出す。
+   */
+  readonly logUnknownKeys?: boolean;
+};
+
+// 項目名は送る側が自由に決められるため、ログに出す件数と長さの上限を設ける。
+const MAX_LOGGED_UNKNOWN_KEYS = 10;
+const MAX_LOGGED_UNKNOWN_KEY_LENGTH = 100;
+
+/**
+ * リクエストのフォームをスキーマで検証する。
+ */
+export function validateRequestForm<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
+  req: Request,
+  schema: ObjectSchema<S, O>,
+  options: ValidateRequestFormOptions = {},
+): FormResult<InferShape<S>> {
+  const form = formSlot.get(req);
+  if (options.logUnknownKeys !== true) return validateForm(schema, form, { data: options.data });
+
+  const unknownKeys: string[] = [];
+  const result = validateForm(schema, form, {
+    data: options.data,
+    onUnknownKeys: (path, keys) => {
+      for (const key of keys) unknownKeys.push([...path, key].join("."));
+    },
+  });
+
+  if (unknownKeys.length > 0) {
+    appSlot.get(req).logger.warn("スキーマに無い項目を受け取りました。", {
+      keys: unknownKeys.slice(0, MAX_LOGGED_UNKNOWN_KEYS).map((key) => key.slice(0, MAX_LOGGED_UNKNOWN_KEY_LENGTH)),
+      count: unknownKeys.length,
+    });
+  }
+  return result;
 }

@@ -1,6 +1,6 @@
 import { fail, type InternalResult } from "./error.ts";
 import { ConfigurableSchema, Schema, type CommonOptions, type Options } from "./schema.ts";
-import type { Issue, ParseContext } from "./types.ts";
+import type { Issue, ParseContext, UnknownKeysHandler } from "./types.ts";
 
 type Members = readonly [Schema<any>, ...Schema<any>[]];
 type UnionOutput<T extends Members> = T[number]["_output"];
@@ -24,10 +24,18 @@ export class UnionSchema<T extends Members, const O extends CommonOptions<any> =
 
   protected _parseValue(value: unknown, ctx: ParseContext): InternalResult<UnionOutput<T>> {
     const issues: Issue[] = [];
+    const { onUnknownKeys } = ctx;
 
     for (const member of this.members) {
-      const result = member._parse(value, ctx);
-      if (result.success) return result as InternalResult<UnionOutput<T>>;
+      // 合わなかった候補が見つけた未知の項目は、呼び出し側に渡さない。合った候補には定義されている項目かもしれないため。
+      const pending: Parameters<UnknownKeysHandler>[] = [];
+      const memberCtx: ParseContext =
+        onUnknownKeys == null ? ctx : { ...ctx, onUnknownKeys: (...args) => void pending.push(args) };
+      const result = member._parse(value, memberCtx);
+      if (result.success) {
+        for (const args of pending) onUnknownKeys?.(...args);
+        return result as InternalResult<UnionOutput<T>>;
+      }
       issues.push(...result.issues);
     }
 

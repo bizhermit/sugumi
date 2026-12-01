@@ -1,5 +1,5 @@
 import { walk } from "../../lib/_shared/schema/introspect.ts";
-import type { InferShape, ObjectSchema, Shape } from "../../lib/_shared/schema/object.ts";
+import type { InferShape, ObjectOptions, ObjectSchema, Shape } from "../../lib/_shared/schema/object.ts";
 import {
   BooleanSchema,
   DateSchema,
@@ -12,7 +12,6 @@ import {
 import {
   ConfigurableSchema,
   isRequired,
-  type CommonOptions,
   type ParseOptions,
   type RequiredOption,
 } from "../../lib/_shared/schema/schema.ts";
@@ -36,7 +35,7 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
-export function formToObject<S extends Shape, O extends CommonOptions<InferShape<S>>>(
+export function formToObject<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   form: FormData,
 ): Record<string, unknown> {
@@ -54,13 +53,13 @@ export function formToObject<S extends Shape, O extends CommonOptions<InferShape
   return values;
 }
 
-export function validateForm<S extends Shape, O extends CommonOptions<InferShape<S>>>(
+export function validateForm<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   form: FormData,
   options: ParseOptions = {},
 ): FormResult<InferShape<S>> {
   const input = formToObject(schema, form);
-  const result = schema.safeParse(input, { data: options.data });
+  const result = schema.safeParse(input, options);
   if (result.success) {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 入力は常にオブジェクトのためundefined/nullにはならない。
     return { ok: true, data: result.data as InferShape<S>, issues: result.issues ?? [] };
@@ -82,7 +81,7 @@ export type InputAttributes = Pick<
  * 動的な制約を決めるための、今のフォームの状態。
  * values は formToObject() の戻り値、data は validateForm() に渡すものと同じ付加情報。
  */
-export type InputAttributesCurrent = ParseOptions & Pick<ParseContext, "values">;
+export type InputAttributesCurrent = Pick<ParseOptions, "data"> & Pick<ParseContext, "values">;
 
 // 今の状態がないときは、動的な制約を属性にしない。描画時の値で付けた属性は、条件側の入力が変わっても残り、
 // JSが無効だと正しい入力を送信できなくなるため。
@@ -94,7 +93,7 @@ function requiredAttribute(required: Dynamic<RequiredOption> | undefined): Pick<
   return isRequired(staticValue(required)) ? { required: true } : {};
 }
 
-export function inputAttributes<S extends Shape, O extends CommonOptions<InferShape<S>>>(
+export function inputAttributes<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   name: keyof S & string,
   current?: InputAttributesCurrent,

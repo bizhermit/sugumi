@@ -5,6 +5,7 @@ import { $enum } from "../../../../../src/lib/_shared/schema/enum.ts";
 import { $object } from "../../../../../src/lib/_shared/schema/object.ts";
 import { $boolean, $number, $string } from "../../../../../src/lib/_shared/schema/primitives.ts";
 import type { Infer } from "../../../../../src/lib/_shared/schema/schema.ts";
+import type { UnknownKeysHandler } from "../../../../../src/lib/_shared/schema/types.ts";
 import { $union } from "../../../../../src/lib/_shared/schema/union.ts";
 
 describe("object", () => {
@@ -175,5 +176,135 @@ describe("union", () => {
   it("どの候補にも合わなければ拒否する", () => {
     const schema = $union([$string({ required: true }), $number({ required: true })], { required: true });
     assert.equal(schema.safeParse({}).success, false);
+  });
+});
+
+describe("object: unknownKey", () => {
+  it("指定がなければ、未知の項目を捨てるだけで、issueを出さない", () => {
+    assert.deepEqual($object({ id: $number() }).safeParse({ id: 1, extra: "x" }), { success: true, data: { id: 1 } });
+  });
+
+  it("warningなら、未知の項目ごとのissueをオブジェクト自身のpathで返し、失敗にはしない", () => {
+    const schema = $object({ user: $object({ id: $number() }, { unknownKey: "warning" }) });
+    const result = schema.safeParse({ user: { id: 1, a: "x", b: "y" } });
+    assert.ok(result.success);
+    assert.deepEqual(result.data, { user: { id: 1 } });
+    assert.deepEqual(
+      result.issues?.map((issue) => [issue.type, issue.code, issue.path.join("."), issue.params.key]),
+      [
+        ["warning", "unknown_key", "user", "a"],
+        ["warning", "unknown_key", "user", "b"],
+      ],
+    );
+  });
+
+  it("errorなら、未知の項目があると失敗する", () => {
+    const schema = $object({ id: $number() }, { unknownKey: "error" });
+    assert.equal(schema.safeParse({ id: 1 }).success, true);
+    const result = schema.safeParse({ id: 1, extra: "x" });
+    assert.ok(!result.success);
+    assert.deepEqual(
+      result.error.issues.map((issue) => [issue.type, issue.code, issue.params.key]),
+      [["error", "unknown_key", "extra"]],
+    );
+  });
+
+  it("外側のオブジェクトの指定は、内側のオブジェクトの指定より優先し、配列の要素にも届く", () => {
+    const item = $object({ id: $number() }, { unknownKey: "error" });
+    const schema = $object({ item, items: $array(item) }, { unknownKey: "info" });
+    const result = schema.safeParse({ item: { id: 1, a: "x" }, items: [{ id: 2 }, { id: 3, b: "y" }] });
+    assert.ok(result.success);
+    assert.deepEqual(
+      result.issues?.map((issue) => [issue.type, issue.path.join("."), issue.params.key]),
+      [
+        ["info", "item", "a"],
+        ["info", "items.1", "b"],
+      ],
+    );
+  });
+
+  it("外側のオブジェクトがfalseなら、内側のオブジェクトがerrorを指定していてもissueを出さない", () => {
+    const item = $object({ id: $number() }, { unknownKey: "error" });
+    const schema = $object({ item }, { unknownKey: false });
+    assert.deepEqual(schema.safeParse({ item: { id: 1, a: "x" } }), { success: true, data: { item: { id: 1 } } });
+  });
+
+  it("外側のオブジェクトに指定がなければ、内側のオブジェクトは自分の指定を使う", () => {
+    const schema = $object({ item: $object({ id: $number() }, { unknownKey: "error" }) });
+    const result = schema.safeParse({ extra: "x", item: { id: 1, a: "x" } });
+    assert.ok(!result.success);
+    assert.deepEqual(
+      result.error.issues.map((issue) => [issue.path.join("."), issue.params.key]),
+      [["item", "a"]],
+    );
+  });
+
+  it("extendで派生したスキーマにも指定を引き継ぐ", () => {
+    const schema = $object({ id: $number() }, { unknownKey: "error" }).extend({ name: $string() });
+    assert.equal(schema.safeParse({ id: 1, name: "A" }).success, true);
+    assert.equal(schema.safeParse({ id: 1, extra: "x" }).success, false);
+  });
+});
+
+describe("object: onUnknownKeys", () => {
+  type Received = [path: string, keys: readonly string[]];
+
+  function receiveTo(received: Received[]): UnknownKeysHandler {
+    return (path, keys) => void received.push([path.join("."), keys]);
+  }
+
+  it("スキーマにunknownKeyの指定がなくても、未知の項目があったオブジェクトごとに項目名をまとめて渡す", () => {
+    const item = $object({ id: $number() });
+    const schema = $object({ item, items: $array(item) });
+    const received: Received[] = [];
+    const result = schema.safeParse(
+      { item: { id: 1, a: "x", b: "y" }, items: [{ id: 2 }, { id: 3, c: "z" }], d: "w" },
+      { onUnknownKeys: receiveTo(received) },
+    );
+    assert.deepEqual(result, { success: true, data: { item: { id: 1 }, items: [{ id: 2 }, { id: 3 }] } });
+    assert.deepEqual(received, [
+      ["item", ["a", "b"]],
+      ["items.1", ["c"]],
+      ["", ["d"]],
+    ]);
+  });
+
+  it("未知の項目がなければ呼ばない", () => {
+    const received: Received[] = [];
+    $object({ id: $number() }).parse({ id: 1 }, { onUnknownKeys: receiveTo(received) });
+    assert.deepEqual(received, []);
+  });
+
+  it("検証に失敗しても、未知の項目名を渡す", () => {
+    const received: Received[] = [];
+    const schema = $object({ id: $number({ required: true }) });
+    assert.equal(schema.safeParse({ extra: "x" }, { onUnknownKeys: receiveTo(received) }).success, false);
+    assert.deepEqual(received, [["", ["extra"]]]);
+  });
+
+  it("unknownKeyがfalseでも、未知の項目名を渡す", () => {
+    const received: Received[] = [];
+    $object({ id: $number() }, { unknownKey: false }).parse({ extra: "x" }, { onUnknownKeys: receiveTo(received) });
+    assert.deepEqual(received, [["", ["extra"]]]);
+  });
+
+  it("unionでは、合った候補が見つけた未知の項目名だけを渡す", () => {
+    const schema = $union([
+      $object({ kind: $enum(["a"], { required: true }), x: $string() }, { required: true }),
+      $object({ kind: $enum(["b"], { required: true }), y: $string() }, { required: true }),
+    ]);
+    const received: Received[] = [];
+    assert.deepEqual(schema.parse({ kind: "b", y: "1", z: "2" }, { onUnknownKeys: receiveTo(received) }), {
+      kind: "b",
+      y: "1",
+    });
+    assert.deepEqual(received, [["", ["z"]]]);
+  });
+
+  it("unionでどの候補にも合わなければ、未知の項目名を渡さない", () => {
+    const schema = $union([$object({ id: $number({ required: true }) }, { required: true })]);
+    const received: Received[] = [];
+    assert.equal(schema.safeParse({ extra: "x" }, { onUnknownKeys: receiveTo(received) }).success, false);
+    assert.deepEqual(received, []);
   });
 });

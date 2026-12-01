@@ -36,13 +36,11 @@ describe("intersection", () => {
     );
   });
 
-  it("他のobjectのキーはunknown_keyにならず、どのobjectにも無いキーだけwarningになる", () => {
-    const result = idAndName.safeParse({ id: 1, name: "Alice", extra: "x" });
-    assert.ok(result.success);
-    assert.deepEqual(
-      result.issues?.map((issue) => [issue.code, issue.path.join(".")]),
-      [["unknown_key", ""]],
-    );
+  it("どのobjectにも無いキーは捨て、足りない必須の項目はその項目のissueにする", () => {
+    assert.deepEqual(idAndName.safeParse({ id: 1, name: "Alice", extra: "x" }), {
+      success: true,
+      data: { id: 1, name: "Alice" },
+    });
     const failed = idAndName.safeParse({ id: 1 });
     assert.ok(!failed.success);
     assert.deepEqual(

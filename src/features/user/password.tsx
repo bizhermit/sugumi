@@ -3,8 +3,8 @@ import { Form } from "../../components/form/form.tsx";
 import { PasswordInput } from "../../components/form/password-input.tsx";
 import { appSlot } from "../../web/context.ts";
 import type { Issue } from "../../lib/_shared/schema/types.ts";
-import { inputAttributes, validateForm } from "../../web/_shared/form.ts";
-import { formSlot } from "../../web/form.ts";
+import { inputAttributes } from "../../web/_shared/form.ts";
+import { validateRequestForm } from "../../web/form.ts";
 import { i18nSlot } from "../../web/i18n.ts";
 import { Page, page } from "../../web/html-document.tsx";
 import { changePassword, type ChangePasswordResult } from "../auth/accounts.ts";
@@ -97,7 +97,7 @@ function get(req: Request): Page {
 async function post(req: Request): Promise<Response | Page> {
   const { db, logger, login } = appSlot.get(req);
   const account = loginAccountSlot.get(req);
-  const form = validateForm(passwordChangeSchema, formSlot.get(req));
+  const form = validateRequestForm(req, passwordChangeSchema);
   if (!form.ok) {
     return passwordPage(req, { status: 400, issues: form.issues });
   }

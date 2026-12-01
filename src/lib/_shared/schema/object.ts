@@ -1,7 +1,18 @@
 import { fail, hasErrorSeverity, ok, type InternalResult } from "./error.ts";
-import { ConfigurableSchema, Schema, type CommonOptions, type Options } from "./schema.ts";
-import type { Issue, ParseContext } from "./types.ts";
+import { ConfigurableSchema, Schema, type CommonOptions, type Options, type Resolved } from "./schema.ts";
+import type { Issue, IssueSeverity, ParseContext } from "./types.ts";
 import { typeOf } from "./types.ts";
+
+export interface ObjectOptions<T> extends CommonOptions<T> {
+  /**
+   * スキーマに無い項目（未知の項目）ごとに出すissueの重大度。どの指定でも、未知の項目は出力に含めない。
+   * - 省略: issueを出さない。内側のオブジェクトは、それぞれの指定に従う。
+   * - false: issueを出さない。内側のオブジェクトにも出させない。
+   *
+   * 外側のオブジェクトが指定していれば、この指定は使わない。
+   */
+  readonly unknownKey?: IssueSeverity | false;
+}
 
 export type Shape = Record<string, Schema<any>>;
 
@@ -19,22 +30,26 @@ type DeepPartialField<F extends Schema<any>> =
 
 type DeepPartialShape<S extends Shape> = { [K in keyof S]: DeepPartialField<S[K]> };
 
-type DerivedOptions<O> = Omit<O, "refine" | "default"> & CommonOptions<any>;
+type DerivedOptions<O> = Omit<O, "refine" | "default"> & ObjectOptions<any>;
 
-export class ObjectSchema<S extends Shape, const O extends CommonOptions<any> = {}> extends ConfigurableSchema<
+export class ObjectSchema<S extends Shape, const O extends ObjectOptions<any> = {}> extends ConfigurableSchema<
   InferShape<S>,
   O
 > {
   readonly typeName = "object";
   readonly shape: S;
-  declare readonly options: Options<O, CommonOptions<InferShape<S>>>;
+  declare readonly options: Options<O, ObjectOptions<InferShape<S>>>;
 
-  constructor(shape: S, options: O & CommonOptions<InferShape<S>>) {
+  constructor(shape: S, options: O & ObjectOptions<InferShape<S>>) {
     super(options);
     this.shape = shape;
   }
 
-  protected _parseValue(value: unknown, ctx: ParseContext): InternalResult<InferShape<S>> {
+  protected _parseValue(
+    value: unknown,
+    ctx: ParseContext,
+    o: Resolved<ObjectOptions<InferShape<S>>>,
+  ): InternalResult<InferShape<S>> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return fail([
         {
@@ -50,12 +65,15 @@ export class ObjectSchema<S extends Shape, const O extends CommonOptions<any> = 
     const record = value as Record<string, unknown>;
     const output: Record<string, unknown> = {};
     const issues: Issue[] = [];
+    // 外側の指定を優先する。入口のスキーマが、内側で再利用しているスキーマの分まで扱いを決められるようにするため。
+    const unknownKey = ctx.unknownKey ?? o.unknownKey;
+    const fieldCtx = unknownKey == null ? ctx : { ...ctx, unknownKey };
 
     for (const key of Object.keys(this.shape)) {
       const fieldSchema = this.shape[key]!;
       // プロトタイプ（constructor など）を項目の値として読まない。
       const has = Object.hasOwn(record, key);
-      const result = fieldSchema._parse(has ? record[key] : undefined, { ...ctx, path: [...ctx.path, key] });
+      const result = fieldSchema._parse(has ? record[key] : undefined, { ...fieldCtx, path: [...ctx.path, key] });
       if (result.success) {
         if (result.data !== undefined || has) output[key] = result.data;
         if (result.issues?.length) issues.push(...result.issues);
@@ -64,16 +82,21 @@ export class ObjectSchema<S extends Shape, const O extends CommonOptions<any> = 
       }
     }
 
-    for (const key of Object.keys(record)) {
-      if (!Object.hasOwn(this.shape, key)) {
-        issues.push({
-          path: ctx.path,
-          type: "warning",
-          code: "unknown_key",
-          key: "object.unknown_key",
-          params: { key },
-        });
+    if (unknownKey || ctx.onUnknownKeys != null) {
+      const unknownKeys = Object.keys(record).filter((key) => !Object.hasOwn(this.shape, key));
+      if (unknownKey) {
+        for (const key of unknownKeys) {
+          issues.push({
+            // 未知の項目には対応する入力欄がないため、項目ではなくオブジェクト自身のissueにする。
+            path: ctx.path,
+            type: unknownKey,
+            code: "unknown_key",
+            key: "object.unknown_key",
+            params: { key },
+          });
+        }
       }
+      if (unknownKeys.length > 0) ctx.onUnknownKeys?.(ctx.path, unknownKeys);
     }
 
     if (hasErrorSeverity(issues)) return fail(issues);
@@ -121,9 +144,9 @@ export class ObjectSchema<S extends Shape, const O extends CommonOptions<any> = 
   }
 }
 
-export function $object<S extends Shape, const O extends CommonOptions<any> = {}>(
+export function $object<S extends Shape, const O extends ObjectOptions<any> = {}>(
   shape: S,
-  options: O & CommonOptions<InferShape<S>> = {} as O,
+  options: O & ObjectOptions<InferShape<S>> = {} as O,
 ): ObjectSchema<S, O> {
   return new ObjectSchema(shape, options);
 }

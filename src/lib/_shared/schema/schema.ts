@@ -1,17 +1,26 @@
 import { fail, hasErrorSeverity, ok, SchemaError, type InternalResult, type ParseResult } from "./error.ts";
-import type { Dynamic, Issue, IssueSeverity, ParseContext, PathSegment } from "./types.ts";
+import type { Dynamic, Issue, IssueSeverity, ParseContext, PathSegment, UnknownKeysHandler } from "./types.ts";
 
 export type ParseOptions = {
   /**
    * 動的な制約と refine に ctx.data として渡す。
    */
   readonly data?: Readonly<Record<string, unknown>> | undefined;
+  /**
+   * 未知の項目があったオブジェクトごとに呼ばれる。スキーマのunknownKeyの指定によらない。
+   */
+  readonly onUnknownKeys?: UnknownKeysHandler | undefined;
 };
 
 function rootContext(input: unknown, options: ParseOptions): ParseContext {
   const values =
     typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  return { path: [], values, data: options.data ?? {} };
+  return {
+    path: [],
+    values,
+    data: options.data ?? {},
+    ...(options.onUnknownKeys == null ? {} : { onUnknownKeys: options.onUnknownKeys }),
+  };
 }
 
 export abstract class Schema<Output> {

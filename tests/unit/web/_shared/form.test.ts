@@ -109,7 +109,7 @@ describe("validateForm", () => {
     assert.equal(validateForm(codeForm, formData([]), { data: { needsCode: true } }).ok, false);
   });
 
-  it("スキーマに無い項目は、フォーム自体へのwarningとして返し、失敗にはしない", () => {
+  it("スキーマに無い項目は、スキーマに指定がなければissueにしない", () => {
     const result = validateForm(
       schema,
       formData([
@@ -118,10 +118,21 @@ describe("validateForm", () => {
       ]),
     );
     assert.ok(result.ok);
-    assert.deepEqual(
-      result.issues.map((issue) => [issue.type, issue.code, issue.path.join("."), issue.params.key]),
-      [["warning", "unknown_key", "", "extra"]],
+    assert.deepEqual(result.issues, []);
+  });
+
+  it("onUnknownKeysを渡せば、スキーマに無い項目の名前が届く", () => {
+    const received: (readonly string[])[] = [];
+    const result = validateForm(
+      schema,
+      formData([
+        ["username", "ab"],
+        ["extra", "1"],
+      ]),
+      { onUnknownKeys: (_path, keys) => void received.push(keys) },
     );
+    assert.ok(result.ok);
+    assert.deepEqual(received, [["extra"]]);
   });
 });
 

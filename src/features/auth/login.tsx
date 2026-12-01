@@ -5,8 +5,8 @@ import { asset } from "../../web/assets.ts";
 import { appSlot } from "../../web/context.ts";
 import { createCsrfCookie, createCsrfToken } from "../../web/csrf.ts";
 import type { Issue } from "../../lib/_shared/schema/types.ts";
-import { inputAttributes, validateForm } from "../../web/_shared/form.ts";
-import { formSlot } from "../../web/form.ts";
+import { inputAttributes } from "../../web/_shared/form.ts";
+import { validateRequestForm } from "../../web/form.ts";
 import { i18nSlot } from "../../web/i18n.ts";
 import { Page, page } from "../../web/html-document.tsx";
 import { remoteAddressSlot } from "../../web/remote-address.ts";
@@ -82,7 +82,7 @@ function get(req: Request): Page {
 
 async function post(req: Request): Promise<Response | Page> {
   const { db, logger, login, session } = appSlot.get(req);
-  const form = validateForm(loginSchema, formSlot.get(req));
+  const form = validateRequestForm(req, loginSchema);
   if (!form.ok) {
     const returnTo = toReturnPath(form.values[RETURN_TO_PARAM_NAME]);
     return loginPage(req, {
