@@ -44,10 +44,20 @@ ARG GID=1000
 RUN userdel -r ubuntu \
     && if getent group ubuntu > /dev/null; then groupdel ubuntu; fi \
     && groupadd -g "${GID}" dev \
-    && useradd -m -s /bin/bash -u "${UID}" -g "${GID}" dev \
-    # 初回マウントでボリュームのマウント先がroot所有になるのを避けるため、dev所有で作成しておく。
-    && mkdir -p /home/dev/.claude /home/dev/.config/gh \
-    && chown -R "${UID}:${GID}" /home/dev
+    && useradd -m -s /bin/bash -u "${UID}" -g "${GID}" dev
+
+# 名前付きボリュームのマウント先
+# 初回マウントでマウント先がroot所有になるのを避けるため、dev所有で作成しておく。
+# compose.yamlでdevに名前付きボリュームを足すときは、ここにも足す。
+ARG VOLUME_DIRS="\
+    /home/dev/.claude \
+    /home/dev/.config/gh \
+    /workspace/node_modules \
+    /workspace/proto"
+# 空白で区切って複数の引数として渡すため、${VOLUME_DIRS}は引用符で囲まない。
+RUN mkdir -p ${VOLUME_DIRS} \
+    # mkdir -pは途中のディレクトリ（/home/dev/.configなど）をroot所有で作るため、ホームは全体をdev所有に戻す。
+    && chown -R "${UID}:${GID}" /home/dev ${VOLUME_DIRS}
 
 # VS Codeのoxc拡張機能はログインシェルの環境変数を取り込んで言語サーバーを起動する。
 # Ubuntu 26.04の/etc/profileはPATHをexportしないため、そのままだとoxlint/oxfmtがnodeを見つけられない。

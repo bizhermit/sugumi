@@ -19,6 +19,8 @@ services:
     init: true
     volumes:
       - ..:/workspace
+      - node-modules:/workspace/node_modules
+      - proto:/workspace/proto
       - claude-config:/home/dev/.claude
       - gh-config:/home/dev/.config/gh
     depends_on:
@@ -52,3 +54,5 @@ volumes:
   claude-config:
   gh-config:
   db-data:
+  node-modules:
+  proto:
