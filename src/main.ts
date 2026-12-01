@@ -5,6 +5,10 @@ import { createLogger } from "./lib/logger.ts";
 import { routes } from "./routes.ts";
 import { createDb } from "./lib/db.ts";
 import { setAppTimeZone } from "./lib/_shared/date.ts";
+import { exitOnSignal } from "./web/shutdown.ts";
+
+// docker stopがSIGKILLを送るまでの猶予（既定10秒）より短くし、こちらの判断で終了コードを残す。
+const SHUTDOWN_TIMEOUT_MS = 8_000;
 
 function loadConfigOrExit() {
   try {
@@ -42,42 +46,7 @@ async function main() {
     logger.info("サーバーを起動しました。", { env: config.env, port: config.port });
   });
 
-  async function shutdown() {
-    let failed = false;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => {
-          if (err) {
-            reject(err);
-            return;
-          }
-          resolve();
-        });
-      });
-    } catch (err) {
-      logger.error("サーバーの停止に失敗しました。", { err });
-      failed = true;
-    }
-
-    try {
-      await db.end();
-      logger.info("DBの接続を終了しました。");
-    } catch (err) {
-      logger.error("DBの切断に失敗しました。", { err });
-      failed = true;
-    }
-
-    if (failed) {
-      process.exitCode = 1;
-      return;
-    }
-    logger.info("サーバーを停止しました。");
-  }
-
-  process.on("SIGTERM", () => {
-    logger.info("SIGTERMを受信しました。サーバーを停止します。");
-    void shutdown();
-  });
+  exitOnSignal({ server, db, logger }, SHUTDOWN_TIMEOUT_MS);
 }
 
 await main();

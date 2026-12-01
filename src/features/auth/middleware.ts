@@ -4,7 +4,6 @@ import type { Middleware } from "../../web/routes.ts";
 import { loginAccountSlot } from "./login-account.ts";
 import { loginPathWithReturnTo } from "./_shared/login.ts";
 import { findSession, sessionSlot } from "./session.ts";
-import { i18nSlot } from "../../web/i18n.ts";
 
 const requireLogin: Middleware = async (req, next) => {
   const { db, session: limits } = appSlot.get(req);
@@ -13,8 +12,7 @@ const requireLogin: Middleware = async (req, next) => {
     if (req.method === "GET" || req.method === "HEAD") {
       return new Response(null, { status: 303, headers: { Location: loginPathWithReturnTo(new URL(req.url)) } });
     }
-    const { t } = i18nSlot.get(req);
-    throw new HttpError(403, t("auth.login.required"));
+    throw new HttpError(403, "ログインしていません。");
   }
   sessionSlot.set(req, session);
   loginAccountSlot.set(req, session.account);
