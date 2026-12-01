@@ -41,3 +41,6 @@ node_modules/
 
 # local
 /local/
+
+# 試作
+/proto/
