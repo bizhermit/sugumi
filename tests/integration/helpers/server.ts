@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
-import { routes } from "../../../src/routes.ts";
+import { routes as appRoutes } from "../../../src/routes.ts";
 import { createApp } from "../../../src/web/app.ts";
+import type { RouteMap } from "../../../src/web/routes.ts";
 import type { DataBase } from "../../../src/lib/db.ts";
 import { TEST_LOGIN_LIMITS, TEST_SESSION_LIMITS } from "./limits.ts";
 import { createTestLogger } from "./logger.ts";
@@ -10,8 +11,10 @@ export type TestServer = {
   readonly close: () => Promise<void>;
 };
 
-/** アプリを空いているポートで起動する。 */
-export async function startTestServer(db: DataBase): Promise<TestServer> {
+/**
+ * アプリを空いているポートで起動する。
+ */
+export async function startTestServer(db: DataBase, routes: RouteMap = appRoutes): Promise<TestServer> {
   const server = createServer(
     createApp(routes, {
       logger: createTestLogger(),

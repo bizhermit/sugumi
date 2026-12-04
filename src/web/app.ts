@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { Method, Middleware, RouteHandler, RouteMap } from "./routes.ts";
+import { METHODS, type Method, type Middleware, type RouteHandler, type RouteMap } from "./routes.ts";
 import { Readable } from "node:stream";
 import { htmlDocument, Page } from "./html-document.tsx";
 import { appSlot, type AppContext } from "./context.ts";
@@ -70,7 +70,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   const logger = app.logger.child({ requestId });
 
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const handler = route?.[method === "HEAD" ? "GET" : (method as Method)];
+  const endpoint = route?.[method === "HEAD" ? "GET" : (method as Method)];
 
   let response: Response;
   let setCookie: string | undefined;
@@ -79,7 +79,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       response = serveAsset(toRequest(req, url), url);
     } else if (route == null) {
       response = serveStatic(toRequest(req, url), url) ?? createErrorResponse(404);
-    } else if (handler == null) {
+    } else if (endpoint == null) {
       response = createErrorResponse(404);
     } else {
       const request = toRequest(req, url);
@@ -88,7 +88,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       }
       let token = readCsrfToken(request);
       if (!isSafeMethod(method)) {
-        const form = await readForm(request);
+        const form = await readForm(request, endpoint.body);
         if (!verifyCsrfToken(form, token)) {
           throw new HttpError(403, "CSRFトークンが一致しません。");
         }
@@ -100,7 +100,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       remoteAddressSlot.set(request, resolveRemoteAddress(request.headers, req.socket.remoteAddress, app.trustProxy));
       appSlot.set(request, { ...app, logger });
       i18nSlot.set(request, resolveI18n(request, route.i18n ?? []));
-      response = await run(route.middleware ?? [], handler, request);
+      response = await run(endpoint.middleware ?? [], endpoint.handler, request);
       if (isNewToken && response.headers.get("content-type")?.startsWith("text/html")) {
         setCookie = createCsrfCookie(token);
       }
@@ -152,6 +152,19 @@ export function createApp(routes: RouteMap, app: AppContext) {
   for (const path of staticPaths()) {
     if (routes[path] != null) {
       throw new Error(`static${path}とルートの${path}が重複しています。`);
+    }
+  }
+  for (const [path, route] of Object.entries(routes)) {
+    for (const method of METHODS) {
+      const body = route[method]?.body;
+      if (body == null) continue;
+      if (isSafeMethod(method)) {
+        throw new Error(`${path}の${method}にbodyは指定できません。`);
+      }
+      // NaNだとリクエストボディの大きさとの比較が常に偽になり、上限なしで受け取ってしまう。
+      if (body.maxBytes != null && !(Number.isSafeInteger(body.maxBytes) && body.maxBytes > 0)) {
+        throw new Error(`${path}の${method}のbody.maxBytesが正の整数ではありません。`);
+      }
     }
   }
   return (req: IncomingMessage, res: ServerResponse) => {

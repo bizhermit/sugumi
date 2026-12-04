@@ -5,10 +5,6 @@ import { appSlot } from "./context.ts";
 import { HttpError } from "./http-error.ts";
 import { slot } from "./slot.ts";
 
-/**
- * readForm() の上限の既定値
- * ファイルを受け取るフォームは options.maxBytes で広げる。
- */
 export const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
 const FORM_TYPE = /^(?:application\/x-www-form-urlencoded|multipart\/form-data)\b/i;

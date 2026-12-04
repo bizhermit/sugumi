@@ -7,6 +7,7 @@ import { inputAttributes } from "../../web/_shared/form.ts";
 import { validateRequestForm } from "../../web/form.ts";
 import { i18nSlot } from "../../web/i18n.ts";
 import { Page, page } from "../../web/html-document.tsx";
+import type { Endpoint } from "../../web/routes.ts";
 import { changePassword, type ChangePasswordResult } from "../auth/accounts.ts";
 import { loginAccountSlot } from "../auth/login-account.ts";
 import { deleteOtherSessions, sessionSlot } from "../auth/session.ts";
@@ -89,32 +90,36 @@ function passwordPage(req: Request, options: PasswordPageOptions = {}): Page {
   });
 }
 
-function get(req: Request): Page {
-  const done = new URL(req.url).searchParams.has(DONE_PARAM_NAME);
-  return passwordPage(req, done ? { message: i18nSlot.get(req).t("user.password.done") } : {});
-}
+const get: Endpoint = {
+  handler: (req) => {
+    const done = new URL(req.url).searchParams.has(DONE_PARAM_NAME);
+    return passwordPage(req, done ? { message: i18nSlot.get(req).t("user.password.done") } : {});
+  },
+};
 
-async function post(req: Request): Promise<Response | Page> {
-  const { db, logger, login } = appSlot.get(req);
-  const account = loginAccountSlot.get(req);
-  const form = validateRequestForm(req, passwordChangeSchema);
-  if (!form.ok) {
-    return passwordPage(req, { status: 400, issues: form.issues });
-  }
-
-  const result = await changePassword(db, login, account.id, form.data.currentPassword, form.data.newPassword);
-  if (result.status !== "ok") {
-    logger.info("パスワードの変更に失敗しました。", { reason: result.status, accountId: account.id });
-    if (result.status === "wrong_password" && result.locksAccount) {
-      logger.warn("アカウントをロックしました。", { accountId: account.id });
+const post: Endpoint = {
+  handler: async (req) => {
+    const { db, logger, login } = appSlot.get(req);
+    const account = loginAccountSlot.get(req);
+    const form = validateRequestForm(req, passwordChangeSchema);
+    if (!form.ok) {
+      return passwordPage(req, { status: 400, issues: form.issues });
     }
-    return passwordPage(req, { status: 400, issues: [failureIssue(result)] });
-  }
 
-  // 他の端末でログインしたままのセッションは、パスワードを知らない第三者が操作している可能性があるため失効させる。
-  await deleteOtherSessions(db, account.id, sessionSlot.get(req).token);
-  logger.info("パスワードを変更しました。", { accountId: account.id });
-  return new Response(null, { status: 303, headers: { Location: `${PATH}?${DONE_PARAM_NAME}` } });
-}
+    const result = await changePassword(db, login, account.id, form.data.currentPassword, form.data.newPassword);
+    if (result.status !== "ok") {
+      logger.info("パスワードの変更に失敗しました。", { reason: result.status, accountId: account.id });
+      if (result.status === "wrong_password" && result.locksAccount) {
+        logger.warn("アカウントをロックしました。", { accountId: account.id });
+      }
+      return passwordPage(req, { status: 400, issues: [failureIssue(result)] });
+    }
+
+    // 他の端末でログインしたままのセッションは、パスワードを知らない第三者が操作している可能性があるため失効させる。
+    await deleteOtherSessions(db, account.id, sessionSlot.get(req).token);
+    logger.info("パスワードを変更しました。", { accountId: account.id });
+    return new Response(null, { status: 303, headers: { Location: `${PATH}?${DONE_PARAM_NAME}` } });
+  },
+};
 
 export { get, post };
