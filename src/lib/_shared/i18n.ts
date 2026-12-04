@@ -81,7 +81,7 @@ const MAX_LANGUAGE_RANGES = 10;
 export function localeFromAcceptLanguage(header: string): Locale | undefined {
   const ranges = header.split(",", MAX_LANGUAGE_RANGES).map((range) => {
     const [tag = "", ...params] = range.split(";");
-    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="));
+    const q = params.map((param) => param.trim().toLowerCase()).find((param) => param.startsWith("q="));
     return { tag, q: q == null ? 1 : Number(q.slice(2)) || 0 };
   });
   // sort は安定なので、優先度が同じなら先に書かれたものが先に残る。

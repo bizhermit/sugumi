@@ -83,6 +83,11 @@ describe("localeFromAcceptLanguage", () => {
     assert.equal(localeFromAcceptLanguage("en;q=0"), undefined);
   });
 
+  it("優先度の指定は、qが大文字でも読む", () => {
+    assert.equal(localeFromAcceptLanguage("ja;Q=0.5, en;Q=0.9"), "en");
+    assert.equal(localeFromAcceptLanguage("en;Q=0, ja"), "ja");
+  });
+
   it("対応している言語がなければundefined", () => {
     assert.equal(localeFromAcceptLanguage(""), undefined);
     assert.equal(localeFromAcceptLanguage("fr,de;q=0.8"), undefined);
