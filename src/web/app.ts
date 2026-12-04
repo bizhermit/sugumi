@@ -125,6 +125,10 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   if (cookies.length > 0) {
     record["set-cookie"] = cookies;
   }
+  if (!req.complete) {
+    // リクエストボディを受け取り終える前に応答した場合でも、同じ接続の次のリクエストを待機させない。
+    record["connection"] = "close";
+  }
   res.writeHead(response.status, record);
 
   try {

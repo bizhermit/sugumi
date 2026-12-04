@@ -9,7 +9,7 @@ const inner: Middleware = (_req, next) => next();
 const own: Middleware = (_req, next) => next();
 
 describe("middleware", () => {
-  it("渡したミドルウェアを各Endpointのmiddlewareの前に足す", () => {
+  it("渡したミドルウェアを、各Endpointがすでに持つmiddlewareの前に追加する", () => {
     const routes = middleware([outer], {
       "/": { GET: { handler }, POST: { middleware: [own], handler } },
     });
@@ -17,7 +17,7 @@ describe("middleware", () => {
     assert.deepEqual(routes["/"]?.POST?.middleware, [outer, own]);
   });
 
-  it("重ねると外側で渡したものが先になる", () => {
+  it("middleware()を重ねた場合は、外側で渡したミドルウェアが先になる", () => {
     const routes = middleware([outer], middleware([inner], { "/": { GET: { middleware: [own], handler } } }));
     assert.deepEqual(routes["/"]?.GET?.middleware, [outer, inner, own]);
   });
