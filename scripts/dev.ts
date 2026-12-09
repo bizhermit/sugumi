@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { rmSync, watch } from "node:fs";
 
 const BUILDS = [
-  ["node", "scripts/generate-i18n-types.ts"],
+  ["node", "scripts/generate-i18n-types.ts", "--allow-missing-locales"],
   ["node_modules/.bin/tsc", "-p", "tsconfig.build.json"],
   ["node", "scripts/build-assets.ts", "--allow-missing-locales"],
 ] as const;

@@ -1,33 +1,21 @@
 /**
  * locales/ の言語リソースから、文言のキーの型（src/lib/_shared/i18n-texts.ts）を生成する。
- *   node scripts/generate-i18n-types.ts          生成する。
- *   node scripts/generate-i18n-types.ts --check  生成済みのファイルが locales/ と合っているかを確かめる。
+ * > node scripts/generate-i18n-types.ts <options>
+ * `--check`: 生成済みのファイルが locales/ と合っているかを確かめる。
+ * `--allow-missing-locales`: 言語間のファイルとキーの過不足を調べない。
  */
 
-import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
-import { placeholderNames, withAddonPrefix } from "../src/lib/_shared/i18n.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { placeholderNames } from "../src/lib/_shared/i18n.ts";
+import { loadI18nFiles } from "./i18n-files.ts";
 
 const OUT_FILE = "src/lib/_shared/i18n-texts.ts";
 
-// <lang>.json は、ファイル中のキーのまま引く。
-// <lang>.<addon>.json は、<addon>.<key> で引く。
-const I18N_FILE = /^[^.]+(?:\.([^.]+))?\.json$/;
-
 const texts = new Map<string, Set<string>>();
 const addons = new Set<string>();
-for (const file of globSync("locales/*").toSorted()) {
-  const matched = I18N_FILE.exec(basename(file));
-  if (matched == null) continue;
-  const messages: unknown = JSON.parse(readFileSync(file, "utf8"));
-  if (typeof messages !== "object" || messages === null || Array.isArray(messages)) continue;
-  const strings: Record<string, string> = {};
-  for (const [key, text] of Object.entries(messages)) {
-    if (typeof text === "string") strings[key] = text;
-  }
-  const addon = matched[1];
+for (const { addon, messages } of loadI18nFiles({ allowGaps: process.argv.includes("--allow-missing-locales") })) {
   if (addon != null) addons.add(addon);
-  for (const [key, text] of Object.entries(addon == null ? strings : withAddonPrefix(addon, strings))) {
+  for (const [key, text] of Object.entries(messages)) {
     let names = texts.get(key);
     if (names == null) {
       names = new Set();

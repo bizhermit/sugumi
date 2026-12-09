@@ -8,3 +8,4 @@
 !static/
 !db/
 !scripts/build-assets.ts
+!scripts/i18n-files.ts
