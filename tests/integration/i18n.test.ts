@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { createDb } from "../../src/lib/db.ts";
+import { resolveI18n } from "../../src/web/i18n.ts";
+import { I18N_VERSION_META_NAME, i18nUrl } from "../../src/web/_shared/i18n.ts";
 import { createTestLogger } from "./helpers/logger.ts";
 import { startTestServer, type TestServer } from "./helpers/server.ts";
 
@@ -44,16 +46,19 @@ describe("i18n", () => {
     assert.match(html, /<html lang="en"/);
   });
 
-  it("レイアウトが指定した言語リソースを、表示している言語で配信する", async () => {
-    const html = await loginPage({ "accept-language": "en" });
-    const urls = [...html.matchAll(/<meta name="i18n" content="([^"]*)"/g)].map((match) => match[1] ?? "");
-    assert.deepEqual(
-      urls.map((url) => url.replace(/\?v=\w+$/, "")),
-      ["/_assets/locales/en.json", "/_assets/locales/en.auth.json", "/_assets/locales/en.form.json"],
-    );
+  async function i18nVersion(): Promise<string> {
+    const html = await loginPage({});
+    const [, version] = new RegExp(`<meta name="${I18N_VERSION_META_NAME}" content="(\\w+)"`).exec(html) ?? [];
+    assert.ok(version != null);
+    return version;
+  }
+
+  it("ページに出したバージョンのURLで、どの言語リソースもキャッシュできる形で配信する", async () => {
+    const version = await i18nVersion();
     const bodies = await Promise.all(
-      urls.map(async (url) => {
-        const res = await fetch(`${server.baseUrl}${url}`);
+      [undefined, "auth" as const, "form" as const].map(async (addon) => {
+        const res = await fetch(`${server.baseUrl}${i18nUrl("en", addon, version)}`);
+        assert.equal(res.status, 200);
         assert.equal(res.headers.get("content-type"), "application/json; charset=utf-8");
         assert.match(res.headers.get("cache-control") ?? "", /immutable/);
         return await res.text();
@@ -61,5 +66,19 @@ describe("i18n", () => {
     );
     assert.match(bodies[0] ?? "", /"string\.required":"\{\{label\}\} is required"/);
     assert.match(bodies[1] ?? "", /"auth\.login\.title":"Log in"/);
+    assert.match(bodies[2] ?? "", /"form\.password\.show":/);
+  });
+
+  it("バージョンが合わないURLの言語リソースは、毎回サーバーに確かめさせる", async () => {
+    const res = await fetch(`${server.baseUrl}${i18nUrl("en", "form", "0000000000000000")}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-cache");
+  });
+
+  it("サーバーは、レイアウトに関係なくすべてのaddonの文言を引ける", () => {
+    const { t } = resolveI18n(new Request("http://localhost/", { headers: { "accept-language": "en" } }));
+    assert.equal(t("auth.login.title"), "Log in");
+    assert.equal(t("form.password.show"), "Show password");
+    assert.equal(t("user.nav.home"), "Home");
   });
 });

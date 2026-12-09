@@ -5,7 +5,6 @@ import { loginAccountSlot } from "../auth/login-account.ts";
 
 const userLayout: Layout = {
   title: (_outer, req) => i18nSlot.get(req).t("user.title"),
-  i18n: ["auth", "user", "form"],
   render: ({ req, slots }) => {
     const { t } = i18nSlot.get(req);
 

@@ -2,78 +2,45 @@ import {
   createI18n,
   DEFAULT_LOCALE,
   localeFromAcceptLanguage,
+  SUPPORTED_LOCALES,
   toLocale,
   type I18n,
-  type I18nAddon,
   type Locale,
   type Messages,
 } from "../lib/_shared/i18n.ts";
 import { listAssets } from "./assets.ts";
 import { readCookie } from "./cookie.ts";
 import { slot } from "./slot.ts";
+import { I18N_ASSETS_DIRECTORY } from "./_shared/i18n.ts";
 
 export const LOCALE_COOKIE_NAME = "lang";
 
-const I18N_ASSET = /^locales\/([^/.]+)(?:\.([^/.]+))?\.json$/;
-
-const BASE = "";
-
-type Resource = {
-  readonly url: string;
-  readonly messages: Messages;
-};
-
-function loadResources(): Map<string, Map<string, Resource>> {
-  const resources = new Map<string, Map<string, Resource>>();
-  for (const { name, body, url } of listAssets()) {
-    const [, locale, addon = BASE] = I18N_ASSET.exec(name) ?? [];
-    if (locale == null) continue;
-    let localeResources = resources.get(locale);
-    if (localeResources == null) {
-      localeResources = new Map();
-      resources.set(locale, localeResources);
-    }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    localeResources.set(addon, { url, messages: JSON.parse(body.toString()) as Messages });
-  }
-  return resources;
-}
-
-const resources = loadResources();
-
-export type RequestI18n = I18n & {
-  readonly urls: readonly string[];
-};
-
-const resolved = new Map<string, RequestI18n>();
-
-function createRequestI18n(locale: Locale, addons: readonly I18nAddon[]): RequestI18n {
+function loadMessages(locale: Locale): Messages {
   const messages: Record<string, string> = {};
-  const urls: string[] = [];
-  for (const addon of new Set([BASE, ...addons])) {
-    const found = resources.get(locale)?.get(addon);
-    if (found == null) continue;
-    Object.assign(messages, found.messages);
-    urls.push(found.url);
+  for (const { name, body } of listAssets()) {
+    if (!name.startsWith(I18N_ASSETS_DIRECTORY)) continue;
+    const [fileLocale] = name.slice(I18N_ASSETS_DIRECTORY.length).split(".");
+    if (fileLocale !== locale) continue;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 値がすべて文字列であることは、scripts/build-assets.tsが検査している。
+    Object.assign(messages, JSON.parse(body.toString()) as Messages);
   }
-  return { ...createI18n(locale, messages), urls };
+  return messages;
 }
+
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SUPPORTED_LOCALESのすべての言語をキーにしている。
+const I18N = Object.fromEntries(
+  SUPPORTED_LOCALES.map((locale) => [locale, createI18n(locale, loadMessages(locale))]),
+) as Readonly<Record<Locale, I18n>>;
 
 /**
- * リクエストの言語を、Cookie > Accept-Language > ヘッダー > 既定の言語の順に決める。
+ * リクエストの言語を、Cookie、Accept-Languageヘッダー、既定の言語の順に決める。
  */
-export function resolveI18n(req: Request, addons: readonly I18nAddon[]): RequestI18n {
+export function resolveI18n(req: Request): I18n {
   const locale =
     toLocale(readCookie(req, LOCALE_COOKIE_NAME) ?? "") ??
     localeFromAcceptLanguage(req.headers.get("accept-language") ?? "") ??
     DEFAULT_LOCALE;
-  const key = [locale, ...addons].join("\n");
-  let i18n = resolved.get(key);
-  if (i18n == null) {
-    i18n = createRequestI18n(locale, addons);
-    resolved.set(key, i18n);
-  }
-  return i18n;
+  return I18N[locale];
 }
 
-export const i18nSlot = slot<RequestI18n>("i18n");
+export const i18nSlot = slot<I18n>("i18n");

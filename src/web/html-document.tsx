@@ -1,6 +1,7 @@
 import type { Html } from "#jsx/jsx-runtime";
-import type { I18nAddon } from "../lib/_shared/i18n.ts";
+import { I18N_VERSION } from "./assets.ts";
 import { i18nSlot } from "./i18n.ts";
+import { I18N_VERSION_META_NAME } from "./_shared/i18n.ts";
 
 export type HtmlTitle = string | ((outer: string | undefined, req: Request) => string);
 
@@ -13,7 +14,6 @@ export type Layout = {
   readonly title?: HtmlTitle;
   readonly styles?: string[];
   readonly scripts?: string[];
-  readonly i18n?: I18nAddon[];
   readonly render?: (params: { req: Request; slots: Slots }) => Html;
 };
 
@@ -118,9 +118,7 @@ export function htmlDocument(req: Request, target: Page): Response {
         {styles.map((href) => (
           <link rel="stylesheet" href={href} />
         ))}
-        {i18n.urls.map((url) => (
-          <meta name="i18n" content={url} />
-        ))}
+        <meta name={I18N_VERSION_META_NAME} content={I18N_VERSION} />
         {scripts.map((src) => (
           <script type="module" src={src}></script>
         ))}

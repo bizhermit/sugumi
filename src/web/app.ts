@@ -3,7 +3,8 @@ import { METHODS, type Method, type Middleware, type RouteHandler, type RouteMap
 import { Readable } from "node:stream";
 import { htmlDocument, Page } from "./html-document.tsx";
 import { appSlot, type AppContext } from "./context.ts";
-import { ASSETS_PREFIX, serveAsset } from "./assets.ts";
+import { serveAsset } from "./assets.ts";
+import { ASSETS_PREFIX } from "./_shared/asset-url.ts";
 import { serveStatic, staticPaths } from "./static.ts";
 import { applySecurityHeaders } from "./security-headers.ts";
 import {
@@ -99,7 +100,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       csrfSlot.set(request, token);
       remoteAddressSlot.set(request, resolveRemoteAddress(request.headers, req.socket.remoteAddress, app.trustProxy));
       appSlot.set(request, { ...app, logger });
-      i18nSlot.set(request, resolveI18n(request, route.i18n ?? []));
+      i18nSlot.set(request, resolveI18n(request));
       response = await run(endpoint.middleware ?? [], endpoint.handler, request);
       if (isNewToken && response.headers.get("content-type")?.startsWith("text/html")) {
         setCookie = createCsrfCookie(token);
@@ -165,7 +166,7 @@ export function createApp(routes: RouteMap, app: AppContext) {
       if (isSafeMethod(method)) {
         throw new Error(`${path}の${method}にbodyは指定できません。`);
       }
-      // NaNだとリクエストボディの大きさとの比較が常に偽になり、上限なしで受け取ってしまう。
+      // NaNだとリクエストボディの大きさとの比較が常に偽になり、上限なしで受け取れてしまう。
       if (body.maxBytes != null && !(Number.isSafeInteger(body.maxBytes) && body.maxBytes > 0)) {
         throw new Error(`${path}の${method}のbody.maxBytesが正の整数ではありません。`);
       }

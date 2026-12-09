@@ -1,6 +1,6 @@
 import { loadI18n } from "../../../web/_client/i18n.ts";
 
-const { t } = await loadI18n();
+const { t } = await loadI18n("form");
 
 for (const password of document.querySelectorAll<HTMLInputElement>('input[type="password"]')) {
   const toggleButton = document.createElement("button");

@@ -6,6 +6,8 @@ import {
   placeholderNames,
   toLocale,
   withAddonPrefix,
+  type I18n,
+  type I18nKeyOf,
 } from "../../../../src/lib/_shared/i18n.ts";
 
 describe("createI18n", () => {
@@ -34,6 +36,26 @@ describe("createI18n", () => {
   it("プロトタイプ鎖の値を文言や値として読まない", () => {
     assert.equal(t("constructor"), "constructor");
     assert.equal(createI18n("en", { key: "{{toString}}" }).$t("key", {}), "{{toString}}");
+  });
+});
+
+describe("I18nKeyOf", () => {
+  it("tが受け付けるキーを、addonなしの文言と指定したaddonの文言に絞る", () => {
+    const { t }: I18n<I18nKeyOf<"form">> = createI18n("ja", {
+      "schema.label": "この項目",
+      "form.password.show": "表示",
+    });
+    assert.equal(t("schema.label"), "この項目");
+    assert.equal(t("form.password.show"), "表示");
+    // @ts-expect-error 指定していないaddonのキーは受け付けない。
+    assert.equal(t("auth.login.title"), "auth.login.title");
+  });
+
+  it("addonを指定しない場合は、addonなしの文言だけに絞る", () => {
+    const { t }: I18n<I18nKeyOf<never>> = createI18n("ja", { "schema.label": "この項目" });
+    assert.equal(t("schema.label"), "この項目");
+    // @ts-expect-error addonのキーは受け付けない。
+    assert.equal(t("form.password.show"), "form.password.show");
   });
 });
 

@@ -65,7 +65,8 @@ Node.js + TypeScript + PostgreSQL のWebアプリケーションテンプレー�
 ├── tests/              テスト。src/と同じ構成にする
 └── dist/               ビルド結果（git 管理外）
     ├── src/            tscの出力
-    └── public/         esbuildの出力
+    ├── public/         esbuildの出力
+    └── assets.json     public/のファイルの一覧とバージョン
 ```
 
 - 依存の向きは `features → components → web → lib` の一方向のみ許可。逆向きにimportしない。featuresからweb,lib、componentsからlibの直接使用も可。

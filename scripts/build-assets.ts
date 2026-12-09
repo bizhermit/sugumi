@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES, withAddonPrefix } from "../src/lib/_shared/i18n.ts";
+import type { AssetManifest } from "../src/web/assets.ts";
 
 const OUT_DIR = "dist/public";
+const MANIFEST_FILE = "dist/assets.json";
 
 const entryPoints = globSync(["src/features/**/_client/*.{ts,css}", "src/components/**/_client/*.{ts,css}"]).map(
   (file) => {
@@ -114,13 +117,38 @@ if (i18nErrors.length > 0) {
   process.exit(1);
 }
 
-for (const file of result.outputFiles) {
-  mkdirSync(dirname(file.path), { recursive: true });
-  writeFileSync(file.path, file.contents);
+function digest(data: Uint8Array | string): string {
+  return createHash("sha256").update(data).digest("hex").slice(0, 16);
 }
 
-for (const { file, messages } of i18nFiles) {
-  const path = join(OUT_DIR, file);
+const bundles = result.outputFiles.map((file) => ({
+  name: relative(OUT_DIR, file.path).split(sep).join("/"),
+  contents: file.contents,
+  version: digest(file.contents),
+}));
+
+const i18nResources = i18nFiles.map(({ file, messages }) => ({
+  name: file.split(sep).join("/"),
+  contents: JSON.stringify(messages),
+}));
+
+const i18nVersion = digest(
+  i18nResources
+    .map(({ name, contents }) => `${name}:${digest(contents)}`)
+    .toSorted()
+    .join("\n"),
+);
+
+const outputs = [...bundles, ...i18nResources.map(({ name, contents }) => ({ name, contents, version: i18nVersion }))];
+
+const manifest: AssetManifest = {
+  files: Object.fromEntries(outputs.map(({ name, version }) => [name, version])),
+  i18nVersion,
+};
+
+for (const { name, contents } of outputs) {
+  const path = join(OUT_DIR, name);
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(messages));
+  writeFileSync(path, contents);
 }
+writeFileSync(MANIFEST_FILE, JSON.stringify(manifest));
