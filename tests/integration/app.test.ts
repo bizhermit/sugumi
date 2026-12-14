@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { createDb } from "../../src/lib/db.ts";
+import { createLogger } from "../../src/lib/logger.ts";
 import { CSRF_FIELD_NAME } from "../../src/web/_shared/csrf.ts";
 import { DEFAULT_MAX_BODY_BYTES, formSlot } from "../../src/web/form.ts";
 import { middleware, type Middleware, type RouteHandler, type RouteMap } from "../../src/web/routes.ts";
@@ -73,7 +74,8 @@ function postForm(server: TestServer, path: string, length: number): Promise<Res
 function sendUntilClosed(port: number, request: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let received = "";
-    const socket = connect(port, "127.0.0.1", () => socket.write(request));
+    // 非ASCIIのバイトをそのまま送れるように、1文字を1バイトにする。
+    const socket = connect(port, "127.0.0.1", () => socket.write(request, "latin1"));
     socket.setEncoding("latin1");
     socket.on("data", (chunk: string) => {
       received += chunk;
@@ -199,5 +201,129 @@ describe("createApp: リクエストボディを受け取り終える前の応�
     const res = await postForm(server, "/post", 100);
     assert.equal(res.status, 200);
     assert.notEqual(res.headers.get("connection"), "close");
+  });
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+describe("createApp: 不正なリクエストURL", () => {
+  const lines: string[] = [];
+  let onLine: (() => void) | undefined;
+  let server: TestServer;
+
+  before(async () => {
+    const logger = createLogger({
+      level: "info",
+      format: "json",
+      write: (line) => {
+        lines.push(line);
+        onLine?.();
+      },
+    });
+    server = await startTestServer(
+      createDb("postgres://localhost/unused", createTestLogger()),
+      { "/ok": { GET: { handler: ok } } },
+      logger,
+    );
+  });
+
+  after(async () => {
+    await server.close();
+  });
+
+  // fetchはURLを正規化してから送るため、リクエストを直接書いて送る。
+  function get(target: string): Promise<string> {
+    const { port, host } = new URL(server.baseUrl);
+    return sendUntilClosed(Number(port), `GET ${target} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+  }
+
+  // アクセスログは応答を送り終えてから出るため、応答を受け取った時点ではまだ出ていないことがある。
+  async function logged(count: number): Promise<Record<string, unknown>[]> {
+    await new Promise<void>((resolve) => {
+      onLine = () => {
+        if (lines.length >= count) resolve();
+      };
+      onLine();
+    });
+    return lines.map((line) => {
+      const record: unknown = JSON.parse(line);
+      assert.ok(isRecord(record));
+      return record;
+    });
+  }
+
+  it("`/`で始まるパスとクエリの形でないURLには400を返す", async () => {
+    const targets = [
+      "//",
+      "///",
+      "//host/ok",
+      "/\\host/ok",
+      "/ok\\x",
+      "http://host/ok",
+      "http://[",
+      "*",
+      "/ok#a",
+      "/ok?a#b",
+      "/#",
+    ];
+    await Promise.all(
+      targets.map(async (target) => {
+        assert.match(await get(target), /^HTTP\/1\.1 400 /, target);
+      }),
+    );
+  });
+
+  it("制御文字や非ASCIIの文字を含むURLには400を返す", async () => {
+    const targets = ["/ok\tx", "/ok\0x", "/ok\x7fx", "/ok\xe9"];
+    await Promise.all(
+      targets.map(async (target) => {
+        assert.match(await get(target), /^HTTP\/1\.1 400 /, JSON.stringify(target));
+      }),
+    );
+  });
+
+  it("400を返したあとも、続くリクエストを処理する", async () => {
+    assert.match(await get("//"), /^HTTP\/1\.1 400 /);
+    assert.match(await get("/ok?a=1"), /^HTTP\/1\.1 200 /);
+  });
+
+  it("400の応答にもセキュリティヘッダを付ける", async () => {
+    const received = await get("//");
+    assert.match(received, /^content-security-policy: /im);
+    assert.match(received, /^content-type: text\/plain/im);
+    assert.match(received, /\r\nBad Request\r\n/);
+  });
+
+  it("受け取ったURLを、警告とアクセスログにurlとして1行ずつ出す", async () => {
+    // そのまま行に書かれると、レコードを途中で閉じて別のレコードを続けられる文字列。
+    const target = '//x"}\\{"level":"error","msg":"x"}';
+    lines.length = 0;
+    assert.match(await get(target), /^HTTP\/1\.1 400 /);
+    const [warning, access, ...rest] = await logged(2);
+    assert.deepEqual(rest, []);
+    assert.ok(lines.every((line) => !line.includes("\n")));
+
+    assert.equal(warning?.["level"], "warn");
+    assert.equal(warning["msg"], "リクエストURLが不正です。");
+    assert.equal(warning["url"], target);
+    assert.equal(warning["status"], 400);
+
+    assert.equal(access?.["level"], "info");
+    assert.equal(access["msg"], "リクエストを処理しました。");
+    assert.equal(access["url"], target);
+    assert.equal(access["status"], 400);
+    assert.equal(access["requestId"], warning["requestId"]);
+    assert.ok(!("path" in access) && !("query" in access));
+  });
+
+  it("ログに出すURLは1024文字で切り詰める", async () => {
+    const target = `//${"a".repeat(5000)}`;
+    lines.length = 0;
+    assert.match(await get(target), /^HTTP\/1\.1 400 /);
+    const [warning, access] = await logged(2);
+    assert.equal(warning?.["url"], target.slice(0, 1024));
+    assert.equal(access?.["url"], target.slice(0, 1024));
   });
 });

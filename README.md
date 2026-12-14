@@ -22,53 +22,55 @@ Node.js + TypeScript + PostgreSQL のWebアプリケーションテンプレー�
 
 ```
 .
+├── .claude/
+│   └── skills/         Claude Codeのスキル
 ├── .devcontainer/      開発環境（VSCode DevContainers）
 ├── .github/
 │   └── workflows/      CI
+├── .vscode/            VSCodeの設定。共有するものだけをgit管理する
+├── db/
+│   └── migrations/     マイグレーションのSQL
 ├── deploy/             デプロイ
 │   ├── app/            アプリのDockerイメージ
+│   ├── db/             DBのDockerイメージ
+│   │   └── init/               DBの初回起動時に実行するスクリプト
 │   ├── lb/             リバースプロキシ（nginx）のDockerイメージ
 │   └── server/         自前サーバーでの運用手順とcompose
 ├── scripts/            開発・ビルド用スクリプト
-│   ├── dev.ts          開発サーバー起動スクリプト
-│   ├── build-assets.ts ブラウザ側のビルド（esbuild）
-│   └── build-image.ts  本番イメージの作成
 ├── src/
-│   ├── main.ts         エントリーコード
-│   ├── routes.ts       URLとハンドラの対応表。全ルートをここに明示する
 │   ├── lib/            HTTPに依存しない共通処理
-│   │   └── _shared/        サーバーとブラウザの両方で使う処理
+│   │   └── _shared/            サーバーとブラウザの両方で使う処理
+│   │       └── schema/         入力値の検証に使うスキーマ
 │   ├── web/            HTTPの仕組み。アプリ固有の処理は置かない
-│   │   ├── app.ts              リクエストの受付、ルーティング、アクセスログ、エラー処理
-│   │   ├── routes.ts           ルート表の型とprefix/middleware/layout
-│   │   ├── html-document.tsx   Page/LayoutとHTML文書の生成
-│   │   ├── jsx-runtime.ts      JSX変換処理
-│   │   ├── assets.ts           アセット（_client/）のビルド結果の配信と設定
-│   │   ├── static.ts           静的リソース（static/）の配信
-│   │   ├── security-headers.ts 全レスポンスに付けるセキュリティヘッダ
-│   │   ├── slot.ts             middlewareから下層へ値を渡す仕組み
-│   │   ├── context.ts          AppContext（loggerなど、全体で共有するもの）
-│   │   ├── csrf.ts             CSRF対策
-│   │   ├── form.ts             フォームの読み取り
-│   │   └── _shared/            サーバーとブラウザの両方で使うフォーム検証、HTML属性への展開、HTML要素の属性の型
+│   │   ├── _client/            ブラウザで動かす処理
+│   │   └── _shared/            サーバーとブラウザの両方で使う処理
 │   ├── components/     画面部品。featureをまたいで使用するJSXの部品
-│   │   └── form/
-│   │       ├── form.tsx
+│   │   └── form/               フォームの部品
 │   │       └── _client/        部品のCSS/ClientJS
 │   └── features/       機能部品。機能ごとにディレクトリを切る
-│       ├── layout.tsx          全画面共通のレイアウト
 │       ├── _client/            全画面共通のCSS/ClientJS
 │       ├── auth/               認証関連
+│       │   ├── _client/        機能のCSS/ClientJS
+│       │   └── _shared/        機能の中で、サーバーとブラウザの両方で使う処理
 │       └── user/               認証後の画面
+│           └── _shared/        機能の中で、サーバーとブラウザの両方で使う処理
 ├── locales/            言語リソース（<lang>.json, <lang>.<addon>.json）
 ├── static/             静的リソース（favicon.ico, robots.txt）
-├── tests/              テスト。src/と同じ構成にする
-└── dist/               ビルド結果（git 管理外）
-    ├── src/            tscの出力
-    ├── public/         esbuildの出力
-    └── assets.json     public/のファイルの一覧とバージョン
+├── tests/
+│   ├── unit/           単体テスト。src/と同じ構成にする
+│   └── integration/    統合テスト。サーバーの起動、DB、ビルド結果を使用するもの
+│       ├── auth/               認証関連
+│       └── helpers/            統合テストの共通処理
+├── dist/               ビルド結果（git 管理外）
+│   ├── src/            tscの出力
+│   ├── scripts/        tscの出力（テストの実行時のみ）
+│   ├── tests/          tscの出力（テストの実行時のみ）
+│   └── public/         esbuildの出力
+├── local/              個人の作業ファイル（git 管理外）
+└── proto/              試作（git 管理外）
 ```
 
+- URLとハンドラの対応は、すべて`src/routes.ts`に明示する。
 - 依存の向きは `features → components → web → lib` の一方向のみ許可。逆向きにimportしない。featuresからweb,lib、componentsからlibの直接使用も可。
 - `asset()`はモジュールの先頭で呼び、起動時に解決させる。
 - コードの置き場所は、どこで動かしてよいかで決める。
@@ -102,6 +104,7 @@ Node.js + TypeScript + PostgreSQL のWebアプリケーションテンプレー�
 ### ログ
 
 - トークンやパスワードをGETのクエリに入れない。アクセスログには残らないが、エラーログにはクエリの値も記録される。
+  - リクエストURLが不正で400を返した場合は、アクセスログにも受け取ったURLをクエリの値ごと記録する。
 
 ### HTML/JS/CSS
 

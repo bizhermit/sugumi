@@ -21,6 +21,11 @@ import { pipeline } from "node:stream/promises";
 import { formSlot, readForm } from "./form.ts";
 import { remoteAddressSlot, resolveRemoteAddress } from "./remote-address.ts";
 import { i18nSlot, resolveI18n } from "./i18n.ts";
+import { parseRequestUrl } from "./request-url.ts";
+
+// Nodeはリクエスト行とヘッダを合わせて16KBまで受け付ける。
+// そのまま出すと、Dockerが16KBを超える行を分割し、1行に1レコードの形が崩れる。
+const MAX_LOGGED_URL_LENGTH = 1024;
 
 function run(middleware: readonly Middleware[], handler: RouteHandler, req: Request): Promise<Response> {
   async function dispatch(index: number): Promise<Response> {
@@ -63,19 +68,26 @@ function createErrorResponse(status: number): Response {
 
 async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, res: ServerResponse) {
   const start = performance.now();
-  const url = new URL(req.url ?? "/", "http://localhost");
+  const target = req.url ?? "";
+  const url = parseRequestUrl(target);
   const method = req.method ?? "GET";
-  const requestFields = { method, path: url.pathname, query: [...url.searchParams.keys()] };
-  const route = routes[url.pathname];
+  // 解析できなかった場合はパスもクエリも取り出せないため、調査できるように受け取ったものをそのまま出す。
+  const requestFields =
+    url == null
+      ? { method, url: target.slice(0, MAX_LOGGED_URL_LENGTH) }
+      : { method, path: url.pathname, query: [...url.searchParams.keys()] };
   const requestId = crypto.randomUUID();
   const logger = app.logger.child({ requestId });
-
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const endpoint = route?.[method === "HEAD" ? "GET" : (method as Method)];
 
   let response: Response;
   let setCookie: string | undefined;
   try {
+    if (url == null) {
+      throw new HttpError(400, "リクエストURLが不正です。");
+    }
+    const route = routes[url.pathname];
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const endpoint = route?.[method === "HEAD" ? "GET" : (method as Method)];
     if (url.pathname.startsWith(ASSETS_PREFIX)) {
       response = serveAsset(toRequest(req, url), url);
     } else if (route == null) {
