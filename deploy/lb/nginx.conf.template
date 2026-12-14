@@ -12,6 +12,8 @@ http {
     upstream app {
         server app:3000;
         keepalive 32;
+        # アプリが先に接続を閉じて502になるのを防ぐため、アプリのAPP_KEEP_ALIVE_TIMEOUT_SECONDSより短くする。
+        keepalive_timeout ${NGINX_KEEP_ALIVE_TIMEOUT_SECONDS}s;
     }
 
     server {

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { Agent, request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { createDb } from "../../src/lib/db.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import { CSRF_FIELD_NAME } from "../../src/web/_shared/csrf.ts";
+import { ASSETS_PREFIX } from "../../src/web/_shared/asset-url.ts";
 import { DEFAULT_MAX_BODY_BYTES, formSlot } from "../../src/web/form.ts";
 import { middleware, type Middleware, type RouteHandler, type RouteMap } from "../../src/web/routes.ts";
 import { createTestLogger } from "./helpers/logger.ts";
@@ -84,6 +86,50 @@ function sendUntilClosed(port: number, request: string): Promise<string> {
     socket.on("close", () => {
       resolve(received);
     });
+  });
+}
+
+function sendUntilHead(port: number, request: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let received = "";
+    const socket = connect(port, "127.0.0.1", () => socket.write(request, "latin1"));
+    socket.setEncoding("latin1");
+    socket.on("data", (chunk: string) => {
+      received += chunk;
+      const end = received.indexOf("\r\n\r\n");
+      if (end !== -1) {
+        socket.destroy();
+        resolve(received.slice(0, end));
+      }
+    });
+    socket.on("error", reject);
+    socket.on("close", () => reject(new Error("応答のヘッダを受け取る前に接続が閉じました。")));
+  });
+}
+
+type KeepAliveResponse = {
+  readonly status: number | undefined;
+  readonly connection: string | undefined;
+  /**
+   * 前のリクエストと同じ接続で送れた場合にtrue。
+   */
+  readonly reusedSocket: boolean;
+};
+
+function requestWith(
+  agent: Agent,
+  server: TestServer,
+  options: { readonly method?: string; readonly path: string; readonly headers?: Record<string, string> },
+): Promise<KeepAliveResponse> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(server.baseUrl, { agent, ...options }, (res) => {
+      res.resume();
+      res.on("end", () => {
+        resolve({ status: res.statusCode, connection: res.headers.connection, reusedSocket: req.reusedSocket });
+      });
+    });
+    req.on("error", reject);
+    req.end();
   });
 }
 
@@ -201,6 +247,45 @@ describe("createApp: リクエストボディを受け取り終える前の応�
     const res = await postForm(server, "/post", 100);
     assert.equal(res.status, 200);
     assert.notEqual(res.headers.get("connection"), "close");
+  });
+
+  for (const { name, status, ...options } of [
+    { name: "ルートにないパスの404", status: 404, path: "/nothing" },
+    { name: "ルートにないメソッドの404", status: 404, path: "/post" },
+    { name: "静的ファイル", status: 200, path: "/robots.txt" },
+    { name: "アセット", status: 404, path: `${ASSETS_PREFIX}nothing.js` },
+    { name: "不正なリクエストURLの400", status: 400, path: "//" },
+    {
+      name: "同一オリジンでないリクエストの403",
+      status: 403,
+      method: "POST",
+      path: "/post",
+      headers: { "sec-fetch-site": "cross-site" },
+    },
+  ]) {
+    it(`ボディのないリクエストには、ルートのhandlerを通らずに応答しても接続を閉じない: ${name}`, async () => {
+      const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+      try {
+        const first = await requestWith(agent, server, options);
+        assert.equal(first.status, status);
+        assert.equal(first.connection, "keep-alive");
+        const second = await requestWith(agent, server, options);
+        assert.equal(second.status, status);
+        assert.equal(second.reusedSocket, true);
+      } finally {
+        agent.destroy();
+      }
+    });
+  }
+
+  it("ヘッダと一緒に届いたリクエストボディは、読まずに応答しても接続を閉じない", async () => {
+    const { port, host } = new URL(server.baseUrl);
+    const head = await sendUntilHead(
+      Number(port),
+      ["POST /nothing HTTP/1.1", `Host: ${host}`, "Content-Length: 3", "", "abc"].join("\r\n"),
+    );
+    assert.match(head, /^HTTP\/1\.1 404 /);
+    assert.match(head, /^connection: keep-alive$/im);
   });
 });
 

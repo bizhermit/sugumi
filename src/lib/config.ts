@@ -26,6 +26,7 @@ export interface SessionLimits {
 export interface Config {
   readonly env: Env;
   readonly port: number;
+  readonly keepAliveTimeoutMs: number;
   readonly databaseUrl: string;
   readonly trustProxy: boolean;
   readonly timeZone: string;
@@ -37,9 +38,11 @@ export interface Config {
   };
 }
 
-const MINUTE_MS = 60 * 1000;
+const SECOND_MS = 1000;
+const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+const SECONDS_RANGE = { min: 1, max: 24 * 60 * 60 };
 const ATTEMPTS_RANGE = { min: 1, max: 1000 };
 const MINUTES_RANGE = { min: 1, max: 365 * 24 * 60 };
 const HOURS_RANGE = { min: 1, max: 365 * 24 };
@@ -158,6 +161,9 @@ export function loadConfig(envValues: NodeJS.ProcessEnv = process.env): Config {
   const env = oneOf(envValues, "NODE_ENV", ENVS, "development", errors);
   const isProduction = env === "production";
   const port = integer(envValues, "APP_PORT", 3000, { min: 1, max: 65535 }, errors);
+  // アプリが先に接続を閉じて502になるのを防ぐため、ロードバランサーの待機時間（既定は60秒）より長くする。
+  const keepAliveTimeoutMs =
+    integer(envValues, "APP_KEEP_ALIVE_TIMEOUT_SECONDS", 65, SECONDS_RANGE, errors) * SECOND_MS;
   const logLevel = oneOf(envValues, "APP_LOG_LEVEL", LOG_LEVELS, isProduction ? "info" : "debug", errors);
   const logFormat = oneOf(envValues, "APP_LOG_FORMAT", LOG_FORMATS, isProduction ? "json" : "pretty", errors);
   const dbUrl = databaseUrl(envValues, "APP_DATABASE_URL", errors);
@@ -183,6 +189,7 @@ export function loadConfig(envValues: NodeJS.ProcessEnv = process.env): Config {
   return Object.freeze<Config>({
     env,
     port,
+    keepAliveTimeoutMs,
     databaseUrl: dbUrl,
     trustProxy,
     timeZone: tz,

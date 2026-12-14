@@ -18,6 +18,7 @@ import {
 } from "./csrf.ts";
 import { HttpError, STATUS_TEXTS } from "./http-error.ts";
 import { pipeline } from "node:stream/promises";
+import { setImmediate } from "node:timers/promises";
 import { formSlot, readForm } from "./form.ts";
 import { remoteAddressSlot, resolveRemoteAddress } from "./remote-address.ts";
 import { i18nSlot, resolveI18n } from "./i18n.ts";
@@ -137,6 +138,10 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   const cookies = headers.getSetCookie();
   if (cookies.length > 0) {
     record["set-cookie"] = cookies;
+  }
+  if (!req.complete) {
+    // ボディのないリクエストで接続を閉じるのを防ぐため、受信済みのデータがcompleteに反映されるのを待つ。
+    await setImmediate();
   }
   if (!req.complete) {
     // リクエストボディを受け取り終える前に応答した場合でも、同じ接続の次のリクエストを待機させない。

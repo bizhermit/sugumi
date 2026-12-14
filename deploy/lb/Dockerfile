@@ -3,4 +3,6 @@
 FROM nginx:1.30.6-alpine@sha256:0e52bd054126cdc040b1276c0af347aeb02a41b9cfe305d6094767ac30e97949
 
 RUN rm /etc/nginx/conf.d/default.conf
-COPY nginx.conf /etc/nginx/nginx.conf
+# イメージの起動スクリプトが、テンプレートの${変数名}を環境変数の値に置き換えて/etc/nginx/nginx.confを作る。
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx
+COPY nginx.conf.template /etc/nginx/templates/nginx.conf.template

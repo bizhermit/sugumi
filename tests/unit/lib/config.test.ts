@@ -8,6 +8,7 @@ describe("loadConfig", () => {
     assert.deepEqual(config, {
       env: "development",
       port: 3000,
+      keepAliveTimeoutMs: 65 * 1000,
       databaseUrl: "postgres://app:app@db:5432/app",
       trustProxy: false,
       timeZone: "Asia/Tokyo",
@@ -35,6 +36,7 @@ describe("loadConfig", () => {
     assert.deepEqual(config, {
       env: "production",
       port: 3000,
+      keepAliveTimeoutMs: 65 * 1000,
       databaseUrl: "postgres://app:app@db:5432/app",
       trustProxy: false,
       timeZone: "Asia/Tokyo",
@@ -68,6 +70,7 @@ describe("loadConfig", () => {
     assert.deepEqual(config, {
       env: "test",
       port: 3003,
+      keepAliveTimeoutMs: 65 * 1000,
       databaseUrl: "postgres://app:app@db:5432/app",
       trustProxy: false,
       timeZone: "Asia/Tokyo",
@@ -101,6 +104,7 @@ describe("loadConfig", () => {
     assert.deepEqual(config, {
       env: "development",
       port: 3000,
+      keepAliveTimeoutMs: 65 * 1000,
       databaseUrl: "postgres://app:app@db:5432/app",
       trustProxy: false,
       timeZone: "Asia/Tokyo",
@@ -170,6 +174,14 @@ describe("loadConfig", () => {
     assert.equal(loadConfig({ ...base, APP_TRUST_PROXY: "true" }).trustProxy, true);
     assert.equal(loadConfig({ ...base, APP_TRUST_PROXY: "false" }).trustProxy, false);
     assert.throws(() => loadConfig({ ...base, APP_TRUST_PROXY: "yes" }), ConfigError);
+  });
+
+  it("APP_KEEP_ALIVE_TIMEOUT_SECONDS", () => {
+    const base = { APP_DATABASE_URL: "postgres://app:app@db:5432/app" };
+    assert.equal(loadConfig({ ...base, APP_KEEP_ALIVE_TIMEOUT_SECONDS: "120" }).keepAliveTimeoutMs, 120 * 1000);
+    for (const value of ["0", "1.5", "-1", "86401", "65s"]) {
+      assert.throws(() => loadConfig({ ...base, APP_KEEP_ALIVE_TIMEOUT_SECONDS: value }), ConfigError, value);
+    }
   });
 
   it("APP_TIMEZONE", () => {

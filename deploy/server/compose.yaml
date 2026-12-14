@@ -7,6 +7,8 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
+    environment:
+      NGINX_KEEP_ALIVE_TIMEOUT_SECONDS: ${NGINX_KEEP_ALIVE_TIMEOUT_SECONDS:-60}
     depends_on:
       - app
   app:
@@ -19,6 +21,7 @@ services:
       APP_TIMEZONE: ${APP_TIMEZONE:-}
       APP_DATABASE_URL: postgres://app:${DB_APP_PASSWORD:?.envにDB_APP_PASSWORDを設定してください}@db:5432/app
       APP_TRUST_PROXY: "true"
+      APP_KEEP_ALIVE_TIMEOUT_SECONDS: ${APP_KEEP_ALIVE_TIMEOUT_SECONDS:-}
       APP_LOGIN_MAX_FAILED_ATTEMPTS: ${APP_LOGIN_MAX_FAILED_ATTEMPTS:-}
       APP_LOGIN_LOCKOUT_MINUTES: ${APP_LOGIN_LOCKOUT_MINUTES:-}
       APP_LOGIN_ADDRESS_MAX_FAILED_ATTEMPTS: ${APP_LOGIN_ADDRESS_MAX_FAILED_ATTEMPTS:-}
