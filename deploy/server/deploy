@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
+# イメージを用意して、コンテナを起動する。compose.yamlと同じディレクトリに置いて実行する。
+#   ./deploy          同じディレクトリのイメージファイル（<compose.yamlのname>-<タグ>.tar.gz）を読み込む
+#   ./deploy <タグ>   レジストリから取得する
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME=myapp
+PROJECT=$(sed -n 's/^name: *//p' compose.yaml)
 
 ask() {
   local answer
@@ -11,36 +14,63 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
-files=()
-for file in "$APP_NAME"-*.tar.gz; do
-  [ -e "$file" ] || continue
-  tag=${file#"$APP_NAME"-}
-  tag=${tag%.tar.gz}
-  if ! docker image inspect "$APP_NAME/app:$tag" > /dev/null 2>&1; then
-    files+=("$file")
+# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+images() {
+  IMAGE_TAG="$1" docker compose --profile '*' config --images
+}
+
+loaded() {
+  local list
+  mapfile -t list < <(images "$1")
+  docker image inspect "${list[@]}" > /dev/null 2>&1
+}
+
+if [ $# -ge 1 ]; then
+  tag=$1
+  if ! ask "「$tag」をレジストリから取得します。よろしいですか？"; then
+    exit 0
   fi
-done
-if [ ${#files[@]} -eq 0 ]; then
-  echo "読み込んでいないイメージファイルはありません。"
-  exit 0
+  IMAGE_TAG="$tag" docker compose --profile '*' pull
+else
+  # 設定の誤りを、イメージファイルを探す前に知らせる。
+  images check > /dev/null
+
+  files=()
+  for file in "$PROJECT"-*.tar.gz; do
+    [ -e "$file" ] || continue
+    tag=${file#"$PROJECT"-}
+    tag=${tag%.tar.gz}
+    if ! loaded "$tag"; then
+      files+=("$file")
+    fi
+  done
+  if [ ${#files[@]} -eq 0 ]; then
+    echo "読み込んでいないイメージファイルはありません。"
+    exit 0
+  fi
+
+  echo "読み込むイメージファイルを番号で選んでください: "
+  select file in "${files[@]}"; do
+    [ -n "$file" ] && break
+  done
+  if [ -z "${file:-}" ]; then
+    exit 1
+  fi
+  tag=${file#"$PROJECT"-}
+  tag=${tag%.tar.gz}
+
+  if ! ask "「$file」を読み込みます。よろしいですか？"; then
+    exit 0
+  fi
+
+  docker load --input "$file"
 fi
 
-echo "読み込むイメージファイルを番号で選んでください: "
-select file in "${files[@]}"; do
-  [ -n "$file" ] && break
-done
-if [ -z "${file:-}" ]; then
+if ! loaded "$tag"; then
+  echo "イメージが揃っていません: " >&2
+  images "$tag" >&2
   exit 1
 fi
-tag=${file#"$APP_NAME"-}
-tag=${tag%.tar.gz}
-
-if ! ask "「$file」を読み込みます。よろしいですか？"; then
-  exit 0
-fi
-
-docker load --input "$file"
-docker image inspect "$APP_NAME/app:$tag" "$APP_NAME/lb:$tag" "$APP_NAME/db:$tag" > /dev/null
 
 current=$(sed -n 's/^IMAGE_TAG=//p' .env 2> /dev/null || true)
 if [ "$current" != "$tag" ] && ask "IMAGE_TAGを「${current:-（なし）}」から「$tag」に変更しますか？"; then

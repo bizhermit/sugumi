@@ -28,14 +28,20 @@ Node.js + TypeScript + PostgreSQL のWebアプリケーションテンプレー�
 ├── .github/
 │   └── workflows/      CI
 ├── .vscode/            VSCodeの設定。共有するものだけをgit管理する
-├── db/
-│   └── migrations/     マイグレーションのSQL
+├── db/                 DB
+│   └── migrations/     マイグレーションSQL
 ├── deploy/             デプロイ
 │   ├── app/            アプリのDockerイメージ
 │   ├── db/             DBのDockerイメージ
+│   │   ├── conf/               PostgreSQLの設定
 │   │   └── init/               DBの初回起動時に実行するスクリプト
-│   ├── lb/             リバースプロキシ（nginx）のDockerイメージ
+│   ├── db-proxy/       DBへの転送役（nginx）のDockerイメージ
+│   ├── lb/             ロードバランサー（nginx）のDockerイメージ
+│   ├── migrate/        マイグレーションのDockerイメージ
 │   └── server/         自前サーバーでの運用手順とcompose
+│       ├── app/                アプリサーバー
+│       ├── db/                 DBサーバー
+│       └── lb/                 ロードバランサー
 ├── scripts/            開発・ビルド用スクリプト
 ├── src/
 │   ├── lib/            HTTPに依存しない共通処理

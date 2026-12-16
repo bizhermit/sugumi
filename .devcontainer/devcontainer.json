@@ -32,6 +32,11 @@
           "**/.DS_Store": true,
           "**/Thumbs.db": true
         },
+        "files.associations": {
+          ".env.*": "properties",
+          "*.conf.template": "properties",
+          "*.conf.example": "properties"
+        },
         "editor.formatOnSave": true,
         "[javascript]": { "editor.defaultFormatter": "oxc.oxc-vscode" },
         "[javascriptreact]": { "editor.defaultFormatter": "oxc.oxc-vscode" },

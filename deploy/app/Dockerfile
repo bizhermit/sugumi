@@ -31,7 +31,6 @@ COPY --from=build /app/dist/src/ ./dist/src/
 COPY --from=build /app/dist/public/ ./dist/public/
 COPY --from=build /app/dist/assets.json ./dist/
 COPY static/ ./static/
-COPY db/ ./db/
 
 EXPOSE 3000
 

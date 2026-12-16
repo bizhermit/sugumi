@@ -114,9 +114,10 @@
       }
     },
     {
-      "files": ["src/migrate.ts"],
+      "files": ["db/migrate.ts"],
       "rules": {
-        "no-console": "off"
+        "no-console": "off",
+        "no-restricted-properties": "off"
       }
     },
     {

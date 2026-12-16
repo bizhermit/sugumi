@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, describe, it } from "node:test";
 import { ConfigError, loadConfig } from "../../../src/lib/config.ts";
 
 describe("loadConfig", () => {
@@ -174,6 +177,80 @@ describe("loadConfig", () => {
     assert.equal(loadConfig({ ...base, APP_TRUST_PROXY: "true" }).trustProxy, true);
     assert.equal(loadConfig({ ...base, APP_TRUST_PROXY: "false" }).trustProxy, false);
     assert.throws(() => loadConfig({ ...base, APP_TRUST_PROXY: "yes" }), ConfigError);
+  });
+
+  describe("APP_DATABASE_PASSWORD_FILE", () => {
+    const dir = mkdtempSync(join(tmpdir(), "config-test-"));
+    after(() => {
+      rmSync(dir, { recursive: true });
+    });
+
+    function passwordFile(name: string, content: string): string {
+      const path = join(dir, name);
+      writeFileSync(path, content);
+      return path;
+    }
+
+    it("ファイルのパスワードをURLに入れる", () => {
+      const config = loadConfig({
+        APP_DATABASE_URL: "postgres://app@db:5432/app?sslmode=verify-full",
+        APP_DATABASE_PASSWORD_FILE: passwordFile("plain", "secret"),
+      });
+      assert.equal(config.databaseUrl, "postgres://app:secret@db:5432/app?sslmode=verify-full");
+    });
+
+    it("末尾の改行を取り除く", () => {
+      for (const [name, content] of [
+        ["lf", "secret\n"],
+        ["crlf", "secret\r\n"],
+      ] as const) {
+        const config = loadConfig({
+          APP_DATABASE_URL: "postgres://app@db:5432/app",
+          APP_DATABASE_PASSWORD_FILE: passwordFile(name, content),
+        });
+        assert.equal(config.databaseUrl, "postgres://app:secret@db:5432/app", name);
+      }
+    });
+
+    it("URLで意味を持つ文字をエンコードする", () => {
+      const config = loadConfig({
+        APP_DATABASE_URL: "postgres://app@db:5432/app",
+        APP_DATABASE_PASSWORD_FILE: passwordFile("symbols", "p@s:s/w%41 ?#"),
+      });
+      assert.equal(new URL(config.databaseUrl).host, "db:5432");
+      assert.equal(decodeURIComponent(new URL(config.databaseUrl).password), "p@s:s/w%41 ?#");
+    });
+
+    it("URLにもパスワードがあればエラー", () => {
+      assert.throws(
+        () =>
+          loadConfig({
+            APP_DATABASE_URL: "postgres://app:app@db:5432/app",
+            APP_DATABASE_PASSWORD_FILE: passwordFile("both", "secret"),
+          }),
+        (err) => {
+          assert.ok(err instanceof ConfigError);
+          assert.match(err.errors[0] ?? "", /^APP_DATABASE_PASSWORD_FILE: /);
+          return true;
+        },
+      );
+    });
+
+    it("ファイルがない、または空ならエラー", () => {
+      for (const path of [join(dir, "missing"), passwordFile("empty", "\n")]) {
+        assert.throws(
+          () => loadConfig({ APP_DATABASE_URL: "postgres://app@db:5432/app", APP_DATABASE_PASSWORD_FILE: path }),
+          (err) => {
+            assert.ok(err instanceof ConfigError);
+            assert.match(err.errors[0] ?? "", /^APP_DATABASE_PASSWORD_FILE: /);
+            // パスワードをエラーメッセージに出さない。
+            assert.doesNotMatch(err.message, /secret/);
+            return true;
+          },
+          path,
+        );
+      }
+    });
   });
 
   it("APP_KEEP_ALIVE_TIMEOUT_SECONDS", () => {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 type EnvName = `APP_${string}` | "NODE_ENV";
 
 const ENVS = ["development", "test", "production"] as const;
@@ -129,7 +131,11 @@ function timeZone(envValues: NodeJS.ProcessEnv, name: EnvName, fallbackValue: st
   }
 }
 
-function databaseUrl(envValues: NodeJS.ProcessEnv, name: EnvName, errors: string[]): string {
+/**
+ * DB接続用URLを返す。
+ * passwordFileNameの環境変数にファイルのパスがあれば、そのファイルの中身をパスワードとしてURLに入れる。
+ */
+function databaseUrl(envValues: NodeJS.ProcessEnv, name: EnvName, passwordFileName: EnvName, errors: string[]): string {
   const value = readEnvValue(envValues, name);
   if (value == null) {
     errors.push(`${name}: DB接続用URLを設定してください（postgres://ユーザー:パスワード@ホスト:ポート/DB名）。`);
@@ -139,20 +145,28 @@ function databaseUrl(envValues: NodeJS.ProcessEnv, name: EnvName, errors: string
     errors.push(`${name}: DB接続用URLの形式が不正です（postgres://ユーザー:パスワード@ホスト:ポート/DB名）。`);
     return "";
   }
-  return value;
-}
-
-export interface MigrationConfig {
-  readonly databaseUrl: string;
-}
-
-export function loadMigrationConfig(envValues: NodeJS.ProcessEnv = process.env): MigrationConfig {
-  const errors: string[] = [];
-  const url = databaseUrl(envValues, "APP_MIGRATION_DATABASE_URL", errors);
-  if (errors.length > 0) {
-    throw new ConfigError(errors);
+  const passwordFile = readEnvValue(envValues, passwordFileName);
+  if (passwordFile == null) {
+    return value;
   }
-  return Object.freeze<MigrationConfig>({ databaseUrl: url });
+  const url = new URL(value);
+  if (url.password !== "") {
+    errors.push(`${passwordFileName}: ${name}にもパスワードがあります。どちらか一方で指定してください。`);
+    return "";
+  }
+  let password: string;
+  try {
+    password = readFileSync(passwordFile, "utf8").replace(/\r?\n$/, "");
+  } catch {
+    errors.push(`${passwordFileName}: ファイルを読み込めません（指定値: ${passwordFile}）`);
+    return "";
+  }
+  if (password === "") {
+    errors.push(`${passwordFileName}: ファイルが空です（指定値: ${passwordFile}）`);
+    return "";
+  }
+  url.password = encodeURIComponent(password);
+  return url.href;
 }
 
 export function loadConfig(envValues: NodeJS.ProcessEnv = process.env): Config {
@@ -166,7 +180,7 @@ export function loadConfig(envValues: NodeJS.ProcessEnv = process.env): Config {
     integer(envValues, "APP_KEEP_ALIVE_TIMEOUT_SECONDS", 65, SECONDS_RANGE, errors) * SECOND_MS;
   const logLevel = oneOf(envValues, "APP_LOG_LEVEL", LOG_LEVELS, isProduction ? "info" : "debug", errors);
   const logFormat = oneOf(envValues, "APP_LOG_FORMAT", LOG_FORMATS, isProduction ? "json" : "pretty", errors);
-  const dbUrl = databaseUrl(envValues, "APP_DATABASE_URL", errors);
+  const dbUrl = databaseUrl(envValues, "APP_DATABASE_URL", "APP_DATABASE_PASSWORD_FILE", errors);
   const trustProxy = boolean(envValues, "APP_TRUST_PROXY", false, errors);
   const tz = timeZone(envValues, "APP_TIMEZONE", "Asia/Tokyo", errors);
   const login: LoginLimits = {

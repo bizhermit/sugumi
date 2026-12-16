@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
+# 使用していないタグのイメージを削除する。compose.yamlと同じディレクトリに置いて実行する。
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP_NAME=myapp
+PROJECT=$(sed -n 's/^name: *//p' compose.yaml)
 
 ask() {
   local answer
@@ -11,9 +12,18 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
+# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+images() {
+  IMAGE_TAG="$1" docker compose --profile '*' config --images
+}
+
+# タグの候補は、1つ目のイメージのタグから拾う。
+first=$(images check | head -n 1)
+repository=${first%:check}
+
 current=$(sed -n 's/^IMAGE_TAG=//p' .env 2> /dev/null || true)
 tags=()
-for tag in $(docker images "$APP_NAME/app" --format '{{.Tag}}'); do
+for tag in $(docker images "$repository" --format '{{.Tag}}'); do
   [ "$tag" = "<none>" ] && continue
   [ "$tag" = "$current" ] && continue
   tags+=("$tag")
@@ -34,13 +44,13 @@ fi
 if ! ask "「$tag」を削除します。よろしいですか？"; then
   exit 0
 fi
-for image in "$APP_NAME/app:$tag" "$APP_NAME/lb:$tag"; do
+for image in $(images "$tag"); do
   if docker image inspect "$image" > /dev/null 2>&1; then
     docker rmi "$image"
   fi
 done
 
-file="$APP_NAME-$tag.tar.gz"
+file="$PROJECT-$tag.tar.gz"
 if [ -f "$file" ] && ask "イメージファイル「$file」が残っています。削除しますか？"; then
   rm "$file"
 fi

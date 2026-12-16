@@ -1,0 +1,89 @@
+name: myapp-db
+
+services:
+  db:
+    image: ${IMAGE_PREFIX:-myapp}/db:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください}
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
+      POSTGRES_DB: app
+      DB_APP_PASSWORD_FILE: /run/secrets/db_app_password
+    secrets:
+      - db_admin_password
+      - db_app_password
+    networks:
+      - db
+    volumes:
+      - db-data:/var/lib/postgresql
+      - db-socket:/var/run/postgresql
+      - ./certs:/certs:ro
+    healthcheck:
+      # 初期化中は一時サーバーがソケットだけで応答するため、TCPで確かめる。
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "admin", "--dbname", "app"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Dockerでは、ポートを公開するコンテナは外へも通信できる。
+  # DBを外へ通信できないネットワークだけに置くため、データを持たないdb-proxyがポートを受け持つ。
+  db-proxy:
+    image: ${IMAGE_PREFIX:-myapp}/db-proxy:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください}
+    restart: unless-stopped
+    ports:
+      - ${DB_LISTEN_ADDRESS:?.envにDB_LISTEN_ADDRESSを設定してください}:5432:5432
+    networks:
+      - default
+      - db
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /run
+      - /var/cache/nginx
+    # ワーカーをnginxユーザーに切り替えるのに要るものだけを残す。
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+
+  # DBのソケットだけを共有し、migratorでパスワードなしで接続する（deploy/db/conf/pg_hba.conf）。
+  # スキーマを変えられる接続を、このサーバーの外から届かないようにするため。
+  migrate:
+    image: ${IMAGE_PREFIX:-myapp}/migrate:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください}
+    profiles: [tools]
+    environment:
+      # ホストの位置に、ソケットのディレクトリ（/var/run/postgresql）をエンコードして書く。
+      MIGRATE_DATABASE_URL: postgres://migrator@%2Fvar%2Frun%2Fpostgresql/app
+    network_mode: none
+    volumes:
+      - db-socket:/var/run/postgresql
+    depends_on:
+      db:
+        condition: service_healthy
+
+networks:
+  # DBを乗っ取られても、データを外へ送れないようにするため。
+  db:
+    internal: true
+
+volumes:
+  db-data:
+  db-socket:
+
+# 環境変数で渡すとdocker inspectなどで見えるため、ファイルにして/run/secrets/に置く。
+secrets:
+  db_admin_password:
+    environment: DB_ADMIN_PASSWORD
+  db_app_password:
+    environment: DB_APP_PASSWORD

@@ -19,7 +19,7 @@ jobs:
     env:
       # テスト用DB。.devcontainer/compose.yamlのdb-testと同じロールとパスワード。
       APP_TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/app
-      APP_TEST_MIGRATION_DATABASE_URL: postgres://migrator:migrator@127.0.0.1:5432/app
+      MIGRATE_TEST_DATABASE_URL: postgres://migrator:migrator@127.0.0.1:5432/app
     steps:
       # actionsはタグではなくコミットで固定する。
       # 更新時はコミットを取得して置き換える。
@@ -57,24 +57,51 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       IMAGE_TAG: ci
-      # deploy/server/compose.yamlが要求する値。CIの中だけで使用する。
-      DB_ADMIN_PASSWORD: ci
-      DB_APP_PASSWORD: ci
-      DB_MIGRATOR_PASSWORD: ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 本番と同じイメージをビルドする
-        run: docker compose -f deploy/server/compose.yaml build
-      - name: コンテナを起動し、ロードバランサー経由でヘルスチェックに応答することを確認する
+        run: docker buildx bake -f deploy/bake.hcl --load
+      - name: 各サーバーの証明書と設定を用意する
+        working-directory: deploy/server
         run: |
-          docker compose -f deploy/server/compose.yaml up -d
+          # アプリのコンテナからDBへは、ランナーのアドレスを通して接続する。
+          address=$(hostname -I | awk '{print $1}')
+
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ci-db-ca" -keyout ca.key -out ca.crt
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=ci-db" -keyout server.key -out server.csr
+          openssl x509 -req -days 1 -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -extfile <(printf "subjectAltName=IP:%s" "$address") -out server.crt
+          install -d db/certs app/certs lb/certs lb/upstream
+          install -m 644 server.crt db/certs/server.crt
+          sudo install -o root -g 999 -m 640 server.key db/certs/server.key
+          install -m 644 ca.crt app/certs/db-ca.crt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=app.test" \
+            -addext "subjectAltName=DNS:app.test" -keyout lb/certs/privkey.pem -out lb/certs/fullchain.pem
+          echo "server 127.0.0.1:3000;" > lb/upstream/servers.conf
+
+          # パスワードはCIの中だけで使用する。
+          printf 'DB_LISTEN_ADDRESS=%s\nDB_ADMIN_PASSWORD=ci\nDB_APP_PASSWORD=ci\n' "$address" > db/.env
+          printf 'DB_HOST=%s\nDB_APP_PASSWORD=ci\n' "$address" > app/.env
+          printf 'NGINX_SERVER_NAME=app.test\n' > lb/.env
+      - name: DBサーバーを起動し、マイグレーションを実行する
+        working-directory: deploy/server/db
+        run: |
+          docker compose up -d --wait
+          docker compose run --rm migrate
+      - name: アプリサーバーを起動する
+        working-directory: deploy/server/app
+        run: docker compose up -d
+      - name: ロードバランサーを起動し、HTTPSでヘルスチェックに応答することを確認する
+        working-directory: deploy/server/lb
+        run: |
+          docker compose up -d
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1/healthz; then
+            if curl -fsS --cacert certs/fullchain.pem --resolve app.test:443:127.0.0.1 https://app.test/healthz; then
               exit 0
             fi
             sleep 1
@@ -83,7 +110,15 @@ jobs:
           exit 1
       - name: ログを出力する
         if: failure()
-        run: docker compose -f deploy/server/compose.yaml logs
+        working-directory: deploy/server
+        run: |
+          for server in db app lb; do
+            docker compose -f "$server/compose.yaml" logs || true
+          done
       - name: コンテナを停止および削除する
         if: always()
-        run: docker compose -f deploy/server/compose.yaml down
+        working-directory: deploy/server
+        run: |
+          for server in db app lb; do
+            docker compose -f "$server/compose.yaml" down --volumes || true
+          done

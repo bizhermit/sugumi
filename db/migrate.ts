@@ -1,8 +1,17 @@
-import { readdir, readFile } from "node:fs/promises";
-import { Client } from "pg";
-import { loadMigrationConfig } from "./lib/config.ts";
-import { join, parse } from "node:path";
+/**
+ * マイグレーション（db/migrations/）を実行する。
+ * > node db/migrate.ts
+ *
+ * - 接続先は環境変数MIGRATE_DATABASE_URLで指定する。
+ * - スキーマを持つDBユーザー（migrator）で接続する。
+ * - アプリ（src/）からはせず、専用のイメージ（deploy/migrate/）で実行する。
+ */
 
+import { readdir, readFile } from "node:fs/promises";
+import { join, parse } from "node:path";
+import { Client } from "pg";
+
+const DATABASE_URL_ENV = "MIGRATE_DATABASE_URL";
 const MIGRATIONS_DIR = "db/migrations";
 const FILE_PATTERN = /^[a-z0-9_-]+\.sql$/;
 
@@ -10,6 +19,17 @@ type Migration = {
   readonly name: string;
   readonly nameWithoutExtension: string;
 };
+
+function loadDatabaseUrl(): string {
+  const value = process.env[DATABASE_URL_ENV]?.trim();
+  if (value == null || value === "") {
+    console.error(
+      `${DATABASE_URL_ENV}: DB接続用URLを設定してください（postgres://<ユーザー>:<パスワード>@<ホスト>:<ポート>/<DB名>）。`,
+    );
+    process.exit(1);
+  }
+  return value;
+}
 
 async function getMigrations(): Promise<Migration[]> {
   const names = (await readdir(MIGRATIONS_DIR)).toSorted();
@@ -54,16 +74,16 @@ async function migrate(db: Client, migrations: readonly Migration[]) {
   /* oxlint-enable no-await-in-loop */
   await db.query("COMMIT");
   if (updated > 0) {
-    console.log("マイグレーションを適用しました。");
+    console.log("マイグレーションを実行しました。");
   } else {
-    console.log("適用するマイグレーションがありません。");
+    console.log("実行するマイグレーションがありません。");
   }
 }
 
 async function main() {
+  const databaseUrl = loadDatabaseUrl();
   const migrations = await getMigrations();
-  const config = loadMigrationConfig();
-  const db = new Client({ connectionString: config.databaseUrl });
+  const db = new Client({ connectionString: databaseUrl });
   await db.connect();
   try {
     await migrate(db, migrations);

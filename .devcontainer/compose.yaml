@@ -5,9 +5,9 @@ services:
         required: true
     environment:
       APP_DATABASE_URL: ${APP_DATABASE_URL:-postgres://app:app@db:5432/app}
-      APP_MIGRATION_DATABASE_URL: ${APP_MIGRATION_DATABASE_URL:-postgres://migrator:migrator@db:5432/app}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-postgres://migrator:migrator@db:5432/app}
       APP_TEST_DATABASE_URL: ${APP_TEST_DATABASE_URL:-postgres://app:app@db-test:5432/app}
-      APP_TEST_MIGRATION_DATABASE_URL: ${APP_TEST_MIGRATION_DATABASE_URL:-postgres://migrator:migrator@db-test:5432/app}
+      MIGRATE_TEST_DATABASE_URL: ${MIGRATE_TEST_DATABASE_URL:-postgres://migrator:migrator@db-test:5432/app}
     build:
       context: .
       args:

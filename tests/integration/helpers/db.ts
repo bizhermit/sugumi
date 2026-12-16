@@ -4,7 +4,7 @@ import { createTestLogger } from "./logger.ts";
 
 /**
  * DBを使用するテストの共通処理。
- * テスト用DBは環境変数APP_TEST_DATABASE_URL（appロール）とAPP_TEST_MIGRATION_DATABASE_URL（migratorロール）で指定する。
+ * テスト用DBは環境変数APP_TEST_DATABASE_URL（appロール）とMIGRATE_TEST_DATABASE_URL（migratorロール）で指定する。
  * テストファイルは並列に実行されるため、各ファイルは自分のprefixで始まるユーザー名だけを作成／削除する。
  */
 
@@ -18,9 +18,9 @@ function requireEnv(name: string): string {
 
 export function prepareTestDb(): DataBase {
   const url = requireEnv("APP_TEST_DATABASE_URL");
-  const migrationUrl = requireEnv("APP_TEST_MIGRATION_DATABASE_URL");
-  execFileSync("node", ["src/migrate.ts"], {
-    env: { ...process.env, APP_MIGRATION_DATABASE_URL: migrationUrl },
+  const migrationUrl = requireEnv("MIGRATE_TEST_DATABASE_URL");
+  execFileSync("node", ["db/migrate.ts"], {
+    env: { ...process.env, MIGRATE_DATABASE_URL: migrationUrl },
     stdio: ["ignore", "ignore", "inherit"],
   });
   return createDb(url, createTestLogger());

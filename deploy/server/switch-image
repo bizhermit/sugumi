@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
+# 読み込み済みのタグに切り替える。compose.yamlと同じディレクトリに置いて実行する。
 
 set -euo pipefail
 cd "$(dirname "$0")"
-
-APP_NAME=myapp
 
 ask() {
   local answer
@@ -11,12 +10,27 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
+# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+images() {
+  IMAGE_TAG="$1" docker compose --profile '*' config --images
+}
+
+loaded() {
+  local list
+  mapfile -t list < <(images "$1")
+  docker image inspect "${list[@]}" > /dev/null 2>&1
+}
+
+# タグの候補は、1つ目のイメージのタグから拾う。
+first=$(images check | head -n 1)
+repository=${first%:check}
+
 current=$(sed -n 's/^IMAGE_TAG=//p' .env 2> /dev/null || true)
 tags=()
-for tag in $(docker images "$APP_NAME/app" --format '{{.Tag}}'); do
+for tag in $(docker images "$repository" --format '{{.Tag}}'); do
   [ "$tag" = "<none>" ] && continue
   [ "$tag" = "$current" ] && continue
-  docker image inspect "$APP_NAME/lb:$tag" "$APP_NAME/db:$tag" > /dev/null 2>&1 || continue
+  loaded "$tag" || continue
   tags+=("$tag")
 done
 if [ ${#tags[@]} -eq 0 ]; then
