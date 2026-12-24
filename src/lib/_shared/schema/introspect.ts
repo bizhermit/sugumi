@@ -14,6 +14,18 @@ export interface FieldInfo {
   readonly options: Readonly<CommonOptions<unknown>>;
 }
 
+/**
+ * スキーマの項目を入れ子の中まで走査して一覧にする。
+ * - `$object`・`$intersection`: 自身は除外して項目を列挙する。
+ * - `$array`・`$record`・`$tuple`: 自身と要素を列挙する。`$array`と`$record`の要素の`path`は添字を0とする。
+ * - `$lazy`: 中のスキーマを走査する。走査している途中のスキーマへの再帰はそこで中断する。
+ * - それ以外（`$string`等と`$union`・`$enum`）: 自身のみを列挙する。`$union`の`members`は走査しない。
+ *
+ * @param path `schema`の位置。
+ *   再帰のための引数であるため、外から呼び出す場合は省略する。
+ * @param visited 走査している途中のスキーマ。
+ *   再帰のための引数であるため、外から呼び出す場合は省略する。
+ */
 export function walk(
   schema: Schema<any>,
   path: FieldPath = [],

@@ -6,7 +6,7 @@ import type { Issue } from "../../lib/_shared/schema/types.ts";
 import { inputAttributes } from "../../web/_shared/form.ts";
 import { validateRequestForm } from "../../web/form.ts";
 import { i18nSlot } from "../../web/i18n.ts";
-import { Page, page } from "../../web/html-document.tsx";
+import { Page, page } from "../../web/page.ts";
 import type { Endpoint } from "../../web/routes.ts";
 import { changePassword, type ChangePasswordResult } from "../auth/accounts.ts";
 import { loginAccountSlot } from "../auth/login-account.ts";

@@ -15,28 +15,28 @@ function request(entries: [string, string][]): { readonly req: Request; readonly
   const logger = createLogger({
     level: "debug",
     format: "json",
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- createLoggerがJSONで書いた行のため。
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `createLogger`がJSONで出力した行であるため。
     write: (line) => void records.push(JSON.parse(line) as Record<string, unknown>),
   });
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validateRequestFormはloggerしか読まないため。
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `validateRequestForm`は、`logger`のみを取得するため。
   appSlot.set(req, { logger } as AppContext);
   return { req, records };
 }
 
 describe("validateRequestForm", () => {
-  it("リクエストのフォームを検証し、dataを動的な制約に渡す", () => {
+  it("リクエストのフォームを検証し、`data`を動的な制約に指定する", () => {
     const schema = $object({ code: $string({ required: (ctx) => ctx.data.needsCode === true }) });
     assert.equal(validateRequestForm(request([]).req, schema).ok, true);
     assert.equal(validateRequestForm(request([]).req, schema, { data: { needsCode: true } }).ok, false);
   });
 
-  it("logUnknownKeysを指定しなければ、スキーマに無い項目があってもログを出さない", () => {
+  it("`logUnknownKeys`を指定しない場合は、スキーマにない項目がある場合もログを出力しない", () => {
     const { req, records } = request([["extra", "1"]]);
     assert.equal(validateRequestForm(req, $object({ name: $string() })).ok, true);
     assert.deepEqual(records, []);
   });
 
-  it("logUnknownKeysがtrueなら、スキーマに無い項目の名前をwarnで1行出す", () => {
+  it("`logUnknownKeys`が`true`の場合は、スキーマにない項目の名前を`warn`で1行出力する", () => {
     const { req, records } = request([
       ["name", "A"],
       ["a", "1"],
@@ -49,13 +49,13 @@ describe("validateRequestForm", () => {
     );
   });
 
-  it("logUnknownKeysがtrueでも、スキーマに無い項目がなければログを出さない", () => {
+  it("`logUnknownKeys`が`true`の場合も、スキーマにない項目がない入力ではログを出力しない", () => {
     const { req, records } = request([["name", "A"]]);
     assert.equal(validateRequestForm(req, $object({ name: $string() }), { logUnknownKeys: true }).ok, true);
     assert.deepEqual(records, []);
   });
 
-  it("ログに出す項目名は、先頭10件まで、それぞれ100文字までに切り詰め、件数は全体の数を出す", () => {
+  it("ログに出力する項目名は先頭10件・各100文字に切り詰め、件数は全体の数を出力する", () => {
     const entries = Array.from({ length: 12 }, (_, i): [string, string] => [`${i}`.padEnd(150, "x"), "1"]);
     const { req, records } = request(entries);
     validateRequestForm(req, $object({ name: $string() }), { logUnknownKeys: true });

@@ -1,14 +1,14 @@
+/*
+ * ログインに成功した端末を記録する。
+ * 記録済みの端末からの試行は、アカウントロックと接続元の制限の対象外とする。
+ * ユーザー名のみを知っている第三者が、故意に失敗を繰り返して本人をログイン不可にすることを防止する。
+ * Cookieを盗まれた場合の無制限の試行を防止するため、端末ごとに失敗も記録する。
+ */
+
 import { createHash, randomBytes } from "node:crypto";
 import type { DataBase } from "../../lib/db.ts";
 import { hostCookie, readCookie } from "../../web/cookie.ts";
 import type { LoginLimits } from "../../lib/config.ts";
-
-/**
- * ログインに成功した端末を記録する。
- * 記録済みの端末からの試行は、アカウントロックと接続元の制限を受けない。
- * ユーザー名を知っているだけの第三者が、故意に失敗を重ねて本人を締め出せないようにする。
- * Cookieを盗まれても無制限には試せないよう、端末ごとに失敗も記録する。
- */
 
 const COOKIE_NAME = "device";
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/; // 32バイトのbase64url
@@ -23,15 +23,27 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("base64url");
 }
 
+/**
+ * 端末のCookieからトークンを取得する。
+ *
+ * @returns トークン。
+ *   Cookieがないか、トークンの形式でない場合は`undefined`。
+ */
 export function readDeviceToken(req: Request): string | undefined {
   const token = readCookie(req, COOKIE_NAME);
   return token != null && TOKEN_PATTERN.test(token) ? token : undefined;
 }
 
+/**
+ * 端末のトークンをブラウザに保持させるSet-Cookieヘッダーの値を生成する。有効期間は端末の記録と同じ`limits.deviceLifetimeMs`にする。
+ */
 export function deviceCookie(limits: LoginLimits, token: string): string {
   return hostCookie(COOKIE_NAME, token, { maxAge: limits.deviceLifetimeMs / 1000 });
 }
 
+/**
+ * 端末の記録に保持するUser-Agentを返却する。利用者が自由に送信可能な値であるため、256文字で切り詰める。ヘッダーがない場合は空文字を返却する。
+ */
 export function readUserAgent(req: Request): string {
   return (req.headers.get("user-agent") ?? "").slice(0, USER_AGENT_MAX_LENGTH);
 }
@@ -48,6 +60,13 @@ WHERE
   AND login_devices.failed_attempts < $4
 `;
 
+/**
+ * `token`が`username`のアカウントで記録済みの端末のものかを検証する。戻り値が`true`の場合のみ、端末の失敗回数を1加算する。
+ * パスワードの検証の前に呼び出す。ログインに成功した場合は、加算した失敗回数を`recordDeviceLogin()`がリセットする。
+ *
+ * @returns 記録済みの端末かどうか。
+ *   記録済みで、期限内で、失敗回数が上限（`limits.maxFailedAttempts`）に達していない端末の場合は`true`。
+ */
 export async function reserveDeviceAttempt(
   db: DataBase,
   limits: LoginLimits,
@@ -87,6 +106,14 @@ INSERT INTO login_devices (
 ) VALUES ($1, $2, $3, $4, $4, $5)
 `;
 
+/**
+ * ログインに成功した端末を記録する。
+ * `token`がこのアカウントで記録済みの場合は、失敗回数をリセットして期限を延長する。そうでない場合は新しいトークンで記録する。
+ *
+ * @returns 記録内容。
+ *   - `token`: ブラウザに保持させるトークン
+ *   - `isNew`: 新しく記録した端末の場合は`true`
+ */
 export async function recordDeviceLogin(
   db: DataBase,
   limits: LoginLimits,
@@ -118,6 +145,9 @@ DELETE FROM login_devices
 WHERE expires_at <= $1
 `;
 
+/**
+ * 失効した端末の記録を全てのアカウントから削除する。
+ */
 export async function sweepDevices(db: DataBase, now: Date): Promise<void> {
   await db.query(DELETE_EXPIRED_LOGIN_DEVICES_SQL, [now]);
 }

@@ -21,6 +21,10 @@ export class LazySchema<T> extends Schema<T> {
   }
 }
 
+/**
+ * `getter`が返却するスキーマに検証を委譲するスキーマを生成する。
+ * `getter`は`$lazy()`を呼び出したときではなく、最初に検証か`walk()`で使用するときに1回のみ呼び出す。そのため、自分自身を含む再帰的なスキーマを定義可能。
+ */
 export function $lazy<T>(getter: () => Schema<T>): LazySchema<T> {
   return new LazySchema(getter);
 }

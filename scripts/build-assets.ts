@@ -19,7 +19,7 @@ const entryPoints = globSync(["src/features/**/_client/*.{ts,css}", "src/compone
   },
 );
 
-// 検査を通るまで dist/public/ に書き出さない。サーバーのコードを含むバンドルが配信されないようにする。
+// 検査に合格するまで`dist/public/`に出力しない。サーバーのコードを含むバンドルが配信されないようにする。
 const result = await build({
   entryPoints,
   bundle: true,

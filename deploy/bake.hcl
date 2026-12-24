@@ -1,8 +1,7 @@
-# 本番のイメージを作る。
-# contextは実行したディレクトリからの相対パスのため、リポジトリのルートで実行する。
+# `context`は実行したディレクトリからの相対パスであるため、リポジトリのルートで実行する。
 # > docker buildx bake -f deploy/bake.hcl
 
-# レジストリに置くときは、レジストリを含めた名前（例: registry.example.com/myapp）にする。
+# レジストリに配置する場合は、レジストリを含む名前（例: `registry.example.com/myapp`）にする。
 variable "IMAGE_PREFIX" {
   default = "myapp"
 }

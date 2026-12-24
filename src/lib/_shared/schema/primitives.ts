@@ -9,7 +9,7 @@ import { typeOf } from "./types.ts";
 
 export type StringType = "email" | "tel" | "url";
 
-const TEL_PATTERN = /^(?=.*\d)\+?[\d\-() ]+$/; // 国ごとに形式が異なるため、固定パターンは寛容とする
+const TEL_PATTERN = /^(?=.*\d)\+?[\d\-() ]+$/; // 国ごとに形式が異なるため、固定パターンは寛容とする。
 
 function isHttpUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
@@ -40,7 +40,7 @@ export class StringSchema<const O extends StringOptions = {}> extends Configurab
   constructor(options: O & StringOptions) {
     super(options);
     if (typeof options.pattern === "object" && (options.pattern.global || options.pattern.sticky)) {
-      throw new Error("patternにg/yフラグは使用できません。");
+      throw new Error("patternにg・yフラグは使用できません。");
     }
   }
 
@@ -92,7 +92,7 @@ export class StringSchema<const O extends StringOptions = {}> extends Configurab
       issues.push({ path: ctx.path, type: "error", code: "max", key: "string.max", params: { max: o.maxLength } });
     }
     if (typeof this.options.pattern === "function" && o.pattern != null && (o.pattern.global || o.pattern.sticky)) {
-      throw new Error("patternにg/yフラグは使用できません。");
+      throw new Error("patternにg・yフラグは使用できません。");
     }
     if (o.pattern && !o.pattern.test(value)) {
       issues.push({
@@ -112,6 +112,14 @@ export class StringSchema<const O extends StringOptions = {}> extends Configurab
   }
 }
 
+/**
+ * 文字列のスキーマを生成する。
+ * - 数値と真偽値は文字列に変換して許容する。`strict: true`の場合は拒否する。
+ * - 前後の空白を除去する。`trim: false`の場合は保持する。
+ * - 空白のみの文字列は未入力として処理する。`allowEmpty: true`の場合は、文字列として許容する。
+ * - 長さは見た目の文字数（`graphemeLength()`）でカウントする。
+ * - `type: "tel"`は全角とダッシュに見える文字を半角とハイフンに変換してから検証する。`strict: true`の場合は変換しない。
+ */
 export function $string<const O extends StringOptions = {}>(options: O & StringOptions = {} as O): StringSchema<O> {
   return new StringSchema(options);
 }
@@ -126,7 +134,7 @@ export interface NumberOptions extends CommonOptions<number> {
 
 function decimalPlaces(value: number): number {
   if (Number.isInteger(value)) return 0;
-  // 1.2e-7のような小さい値はtoString()が指数表記になるため、小数で書いたとき（0.00000012）の桁数に直して数える。
+  // `1.2e-7`のような小さい値は`toString()`が指数表記を返却するため、小数で記述した場合（`0.00000012`）の桁数に変換してカウントする。
   const str = Math.abs(value).toString();
   const match = /^(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(str);
   if (match) {
@@ -204,6 +212,10 @@ export class NumberSchema<const O extends NumberOptions = {}> extends Configurab
   }
 }
 
+/**
+ * 数値のスキーマを生成する。
+ * 文字列は`parseNumber()`で数値に変換して許容する。`strict: true`の場合は拒否する。`NaN`と無限大は拒否する。
+ */
 export function $number<const O extends NumberOptions = {}>(options: O & NumberOptions = {} as O): NumberSchema<O> {
   return new NumberSchema(options);
 }
@@ -214,6 +226,9 @@ export interface BooleanOptions extends CommonOptions<boolean> {
   readonly required?: Dynamic<BooleanRequiredOption>;
 }
 
+/**
+ * 真偽値の`required`の指定が`false`も拒否するもの（`{ disallowFalse: true }`）の場合は`true`。
+ */
 export function disallowsFalse(required: BooleanRequiredOption | undefined): boolean {
   return typeof required === "object" && required.disallowFalse === true;
 }
@@ -255,6 +270,18 @@ export class BooleanSchema<const O extends BooleanOptions = {}> extends Configur
   }
 }
 
+/**
+ * 真偽値のスキーマを生成する。
+ * 次の文字列は変換して許容する。大文字と小文字は区別しない。`strict: true`の場合は拒否する。
+ *
+ * | 文字列 | 変換後 |
+ * | --- | --- |
+ * | `"true"`・`"on"` | `true` |
+ * | `"false"`・`"off"` | `false` |
+ *
+ * @param options.required 必須の指定。
+ *   `{ disallowFalse: true }`を指定した場合は`false`も拒否する。
+ */
 export function $boolean<const O extends BooleanOptions = {}>(options: O & BooleanOptions = {} as O): BooleanSchema<O> {
   return new BooleanSchema(options);
 }
@@ -304,6 +331,10 @@ export class DateSchema<const O extends DateOptions = {}> extends ConfigurableSc
   }
 }
 
+/**
+ * 日付（`Temporal.PlainDate`）のスキーマを生成する。
+ * `YYYY-MM-DD`の文字列は、日付に変換して許容する。`strict: true`の場合は拒否する。
+ */
 export function $date<const O extends DateOptions = {}>(options: O & DateOptions = {} as O): DateSchema<O> {
   return new DateSchema(options);
 }
@@ -381,6 +412,16 @@ export class DateTimeSchema<const O extends DateTimeOptions = {}> extends Config
   }
 }
 
+/**
+ * 日時（`Temporal.ZonedDateTime`）のスキーマを生成する。
+ * 文字列（`parseDateTime()`が解釈可能な形）・`Date`・`Temporal.Instant`は、`timeZone`の日時に変換して許容する。`strict: true`の場合は拒否する。
+ *
+ * @param options.timeZone タイムゾーンのID（`Asia/Tokyo`等）。
+ *   文字列・`Date`・`Temporal.Instant`を日時に変換するときに使用する。
+ *   オフセットのない文字列は、このタイムゾーンでの日時として解釈する。
+ *   省略した場合はアプリのタイムゾーン。
+ *   不正なIDの場合は例外をスローする。
+ */
 export function $datetime<const O extends DateTimeOptions = {}>(
   options: O & DateTimeOptions = {} as O,
 ): DateTimeSchema<O> {
@@ -444,6 +485,10 @@ export class TimeSchema<const O extends TimeOptions = {}> extends ConfigurableSc
   }
 }
 
+/**
+ * 時刻（`Temporal.PlainTime`）のスキーマを生成する。
+ * `HH:mm`の文字列は時刻に変換して許容する。`strict: true`の場合は拒否する。
+ */
 export function $time<const O extends TimeOptions = {}>(options: O & TimeOptions = {} as O): TimeSchema<O> {
   return new TimeSchema(options);
 }
@@ -475,6 +520,9 @@ export class LiteralSchema<T extends Literal, const O extends CommonOptions<T> =
   }
 }
 
+/**
+ * `value`と厳密に等しい（`===`）値のみを許容するスキーマを生成する。文字列から数値や真偽値への変換はしない。
+ */
 export function $literal<T extends Literal, const O extends CommonOptions<T> = {}>(
   value: T,
   options: O & CommonOptions<T> = {} as O,
@@ -490,6 +538,10 @@ export class AnySchema<const O extends CommonOptions<any> = {}> extends Configur
   }
 }
 
+/**
+ * どの値もそのまま許容するスキーマを生成する。出力の型は`any`。
+ * ただし、空白のみの文字列は未入力（`null`）として処理する。
+ */
 export function $any<const O extends CommonOptions<any> = {}>(options: O & CommonOptions<any> = {} as O): AnySchema<O> {
   return new AnySchema(options);
 }
@@ -502,6 +554,10 @@ export class UnknownSchema<const O extends CommonOptions<unknown> = {}> extends 
   }
 }
 
+/**
+ * どの値もそのまま許容するスキーマを生成する。出力の型は`unknown`。
+ * ただし、空白のみの文字列は未入力（`null`）として処理する。
+ */
 export function $unknown<const O extends CommonOptions<unknown> = {}>(
   options: O & CommonOptions<unknown> = {} as O,
 ): UnknownSchema<O> {

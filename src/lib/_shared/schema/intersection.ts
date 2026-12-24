@@ -32,6 +32,13 @@ export class IntersectionSchema<T extends Members, const O extends CommonOptions
   }
 }
 
+/**
+ * `members`の全ての項目があるオブジェクトのスキーマを生成する。同じ名前の項目は`members`の後ろのスキーマで検証する。
+ *
+ * @param members 項目を取得するオブジェクトのスキーマ。
+ *   項目のスキーマのみを使用する。
+ *   `members`のスキーマ自身の`options`（`refine`・`unknownKey`等）は使用しない。
+ */
 export function $intersection<T extends Members, const O extends CommonOptions<any> = {}>(
   members: T,
   options: O & CommonOptions<IntersectionOutput<T>> = {} as O,

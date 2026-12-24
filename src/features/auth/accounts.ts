@@ -11,7 +11,7 @@ import { refundAddressAttempt, reserveAddressAttempt, sweepAddressFailures } fro
 export type AuthInput = {
   readonly username: string;
   readonly password: string;
-  readonly remoteAddress: string | undefined; // undefinedなら接続元ごとの制限はしない
+  readonly remoteAddress: string | undefined; // `undefined`の場合は、接続元ごとの制限はしない。
   readonly deviceToken: string | undefined;
   readonly userAgent: string;
 };
@@ -33,8 +33,7 @@ export type AuthResult =
   | { readonly status: "unknown_user" }
   | { readonly status: "address_blocked"; readonly blocksAddress: boolean };
 
-// アカウントが無いときも検証にかける用。
-// 応答にかかる時間からアカウントの有無を見分けられないようにする。
+// アカウントがない場合も検証する。応答時間からアカウントの有無を判別不可にするため。
 const DUMMY_HASH = await hashPassword(randomBytes(16).toString("base64url"));
 
 type SelectAccountFailedSqlReturned = {
@@ -112,10 +111,21 @@ WHERE
   id = $1
 `;
 
+/**
+ * ユーザー名とパスワードを検証する。失敗の回数をカウントして、上限に達したアカウントと接続元を制限する。
+ * パスワードがスキーマの最大文字数を超過する場合は、例外をスローするためスキーマで検証した値を指定する。
+ *
+ * @returns `status`で区別する認証の状態。
+ *   - `ok`: 認証成功。`device.token`は`deviceCookie()`でブラウザに保持させる。
+ *   - `wrong_password`: パスワードの不一致。`locksAccount`が`true`の場合は、この失敗でアカウントをロックした。
+ *   - `locked`: アカウントのロック中。パスワードが正しい場合も、この値を返却する。
+ *   - `unknown_user`: アカウントなし。
+ *   - `address_blocked`: 接続元の遮断中。`blocksAddress`が`true`の場合は、この試行で遮断を開始した。
+ */
 export async function authenticate(db: DataBase, limits: LoginLimits, input: AuthInput): Promise<AuthResult> {
   const { username, password, remoteAddress, deviceToken, userAgent } = input;
   if (graphemeLength(password) > passwordField.options.maxLength) {
-    throw new Error(`パスワードが最大文字数（${passwordField.options.maxLength}）を超えています。`);
+    throw new Error(`パスワードが最大文字数（${passwordField.options.maxLength}）を超過しています。`);
   }
   const now = new Date();
   const trustedDevice = await reserveDeviceAttempt(db, limits, deviceToken, username, now);
@@ -139,7 +149,7 @@ export async function authenticate(db: DataBase, limits: LoginLimits, input: Aut
   const attempt = trustedDevice
     ? { allowed: true, locks: false }
     : await reserveAccountAttempt(db, limits, row.id, now);
-  // ロック中でも検証して、応答の時間を揃える。
+  // ロック中の場合も、検証して応答時間を一致させる。
   const ok = await verifyPassword(password, row.password_hash);
   if (!attempt.allowed) {
     return { status: "locked", accountId: row.id };
@@ -153,8 +163,8 @@ export async function authenticate(db: DataBase, limits: LoginLimits, input: Aut
     };
   }
 
-  // 覚えている端末から成功しても、アカウントの失敗回数とロックは残す。
-  // 本人がログインするたびに消えると、第三者が他の端末から試せる回数が増えてしまう。
+  // 記録済みの端末から成功した場合も、アカウントの失敗回数とロックは保持する。
+  // 本人がログインする度に削除した場合は、第三者が他の端末から試行可能な回数が増加する。
   if (!trustedDevice) {
     await db.query(UPDATE_ACCOUNT_RESET_FAILED_SQL, [row.id]);
   }
@@ -184,6 +194,14 @@ INSERT INTO accounts (
 RETURNING id
 `;
 
+/**
+ * アカウントを作成する。
+ * ユーザー名が既存のアカウントと重複する場合は、DBのエラーをそのままスローする。
+ *
+ * @param password 平文のパスワード。
+ *   ハッシュにして保存する。
+ * @returns 作成したアカウントのID。
+ */
 export async function createAccount(
   db: DataBase,
   username: string,
@@ -229,6 +247,17 @@ WHERE
   id = $1
 `;
 
+/**
+ * 現在のパスワードを検証してから、パスワードを変更する。
+ * 現在のパスワードの誤りは、ログインの失敗と同じ回数にカウントする。上限に達した場合はアカウントをロックする。
+ * アカウントがない場合とパスワードがスキーマの最大文字数を超過する場合は例外をスローする。
+ *
+ * @returns `status`で区別する変更の状態。
+ *   - `ok`: 変更成功。失敗の回数とロックはリセットする。
+ *   - `wrong_password`: 現在のパスワードの不一致。`locksAccount`が`true`の場合は、この失敗でアカウントをロックした。
+ *   - `locked`: アカウントのロック中。現在のパスワードが正しい場合も、この値を返却する。
+ *   - `same_as_current`: 変更なし。新しいパスワードが現在のものと同じため。失敗の回数とロックはリセットする。
+ */
 export async function changePassword(
   db: DataBase,
   limits: LoginLimits,
@@ -238,7 +267,7 @@ export async function changePassword(
 ): Promise<ChangePasswordResult> {
   const maxLength = passwordField.options.maxLength;
   if (graphemeLength(currentPassword) > maxLength || graphemeLength(newPassword) > maxLength) {
-    throw new Error(`パスワードが最大文字数（${maxLength}）を超えています。`);
+    throw new Error(`パスワードが最大文字数（${maxLength}）を超過しています。`);
   }
   const { rows } = await db.query<SelectPasswordHashSqlReturned>(SELECT_PASSWORD_HASH_SQL, [accountId]);
   const row = rows[0];

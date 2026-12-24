@@ -1,4 +1,6 @@
-// scripts/generate-i18n-types.ts が locales/ から生成する。直接編集しない。
+/*
+ * `scripts/generate-i18n-types.ts`が、`locales/`から生成する。直接編集しない。
+ */
 
 export type I18nTexts = {
   "any.required": "label";

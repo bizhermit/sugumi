@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# イメージを用意して、コンテナを起動する。compose.yamlと同じディレクトリに置いて実行する。
-#   ./deploy          同じディレクトリのイメージファイル（<compose.yamlのname>-<タグ>.tar.gz）を読み込む
-#   ./deploy <タグ>   レジストリから取得する
+# イメージを用意してコンテナーを起動する。`compose.yaml`と同じディレクトリに配置して実行する。
+#   ./deploy          同じディレクトリのイメージファイル（`<compose.yamlのname>-<タグ>.tar.gz`）を読み込む。
+#   ./deploy <タグ>   レジストリから取得する。
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -14,7 +14,7 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
-# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+# タグ`$1`で`compose.yaml`が使用するイメージを1行に1つ出力する。
 images() {
   IMAGE_TAG="$1" docker compose --profile '*' config --images
 }
@@ -25,6 +25,7 @@ loaded() {
   docker image inspect "${list[@]}" > /dev/null 2>&1
 }
 
+# --- イメージの取得または読み込み ---
 if [ $# -ge 1 ]; then
   tag=$1
   if ! ask "「$tag」をレジストリから取得します。よろしいですか？"; then
@@ -32,7 +33,7 @@ if [ $# -ge 1 ]; then
   fi
   IMAGE_TAG="$tag" docker compose --profile '*' pull
 else
-  # 設定の誤りを、イメージファイルを探す前に知らせる。
+  # 設定の誤りをイメージファイルを検索する前に通知する。
   images check > /dev/null
 
   files=()
@@ -49,7 +50,7 @@ else
     exit 0
   fi
 
-  echo "読み込むイメージファイルを番号で選んでください: "
+  echo "読み込むイメージファイルを番号で選択してください:"
   select file in "${files[@]}"; do
     [ -n "$file" ] && break
   done
@@ -67,14 +68,15 @@ else
 fi
 
 if ! loaded "$tag"; then
-  echo "イメージが揃っていません: " >&2
+  echo "必要なイメージが不足しています:" >&2
   images "$tag" >&2
   exit 1
 fi
 
+# --- `IMAGE_TAG`の変更 ---
 current=$(sed -n 's/^IMAGE_TAG=//p' .env 2> /dev/null || true)
 if [ "$current" != "$tag" ] && ask "IMAGE_TAGを「${current:-（なし）}」から「$tag」に変更しますか？"; then
-  # .env にはほかの値も入るため、IMAGE_TAG の行だけ書き換える。
+  # `.env`には他の値も設定されるため、`IMAGE_TAG`の行のみ変更する。
   if grep -q '^IMAGE_TAG=' .env 2> /dev/null; then
     sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=$tag|" .env
   else
@@ -86,7 +88,8 @@ if [ "$current" != "$tag" ] && ask "IMAGE_TAGを「${current:-（なし）}」�
   echo "IMAGE_TAGを「$tag」に変更しました。"
 fi
 
-if ask "コンテナを起動しますか？"; then
+# --- コンテナーの起動 ---
+if ask "コンテナーを起動しますか？"; then
   docker compose up -d
   docker compose ps
 fi

@@ -81,7 +81,7 @@ function oneOf<const T extends readonly string[]>(
   }
   const found = validValues.find((choice) => choice === value);
   if (found == null) {
-    errors.push(`${name}: ${validValues.join(" | ")} のいずれかを指定してください（指定値: ${value}）`);
+    errors.push(`${name}: ${validValues.join(" | ")}のいずれかを指定してください（指定値: ${value}）。`);
     return fallbackValue;
   }
   return found;
@@ -100,7 +100,7 @@ function integer(
   }
   const parsed = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(parsed) || parsed < range.min || parsed > range.max) {
-    errors.push(`${name}: ${range.min}〜${range.max} の整数を指定してください（指定値: ${value}）`);
+    errors.push(`${name}: ${range.min}〜${range.max}の整数を指定してください（指定値: ${value}）。`);
     return fallbackValue;
   }
   return parsed;
@@ -112,7 +112,7 @@ function boolean(envValues: NodeJS.ProcessEnv, name: EnvName, fallbackValue: boo
     return fallbackValue;
   }
   if (value !== "true" && value !== "false") {
-    errors.push(`${name}: true|falseのいずれかを指定してください（指定値: ${value}）`);
+    errors.push(`${name}: true|falseのいずれかを指定してください（指定値: ${value}）。`);
     return fallbackValue;
   }
   return value === "true";
@@ -126,14 +126,14 @@ function timeZone(envValues: NodeJS.ProcessEnv, name: EnvName, fallbackValue: st
   try {
     return Temporal.Now.zonedDateTimeISO(value).timeZoneId;
   } catch {
-    errors.push(`${name}: IANAのタイムゾーンID（Asia/Tokyo等）を指定してください（指定値: ${value}）`);
+    errors.push(`${name}: IANAのタイムゾーンID（Asia/Tokyo等）を指定してください（指定値: ${value}）。`);
     return fallbackValue;
   }
 }
 
 /**
- * DB接続用URLを返す。
- * passwordFileNameの環境変数にファイルのパスがあれば、そのファイルの中身をパスワードとしてURLに入れる。
+ * DB接続用URLを返却する。
+ * `passwordFileName`の環境変数にファイルのパスがある場合は、そのファイルの中身をパスワードとしてURLに設定する。
  */
 function databaseUrl(envValues: NodeJS.ProcessEnv, name: EnvName, passwordFileName: EnvName, errors: string[]): string {
   const value = readEnvValue(envValues, name);
@@ -158,24 +158,28 @@ function databaseUrl(envValues: NodeJS.ProcessEnv, name: EnvName, passwordFileNa
   try {
     password = readFileSync(passwordFile, "utf8").replace(/\r?\n$/, "");
   } catch {
-    errors.push(`${passwordFileName}: ファイルを読み込めません（指定値: ${passwordFile}）`);
+    errors.push(`${passwordFileName}: ファイルを読み込めません（指定値: ${passwordFile}）。`);
     return "";
   }
   if (password === "") {
-    errors.push(`${passwordFileName}: ファイルが空です（指定値: ${passwordFile}）`);
+    errors.push(`${passwordFileName}: ファイルが空です（指定値: ${passwordFile}）。`);
     return "";
   }
   url.password = encodeURIComponent(password);
   return url.href;
 }
 
+/**
+ * 環境変数を読み込んで検証した設定を返却する。
+ * 不正な値がある場合は、全ての誤りを集約した`ConfigError`をスローする。
+ */
 export function loadConfig(envValues: NodeJS.ProcessEnv = process.env): Config {
   const errors: string[] = [];
 
   const env = oneOf(envValues, "NODE_ENV", ENVS, "development", errors);
   const isProduction = env === "production";
   const port = integer(envValues, "APP_PORT", 3000, { min: 1, max: 65535 }, errors);
-  // アプリが先に接続を閉じて502になるのを防ぐため、ロードバランサーの待機時間（既定は60秒）より長くする。
+  // アプリが先に接続を切断してロードバランサーが502で応答することを防止するため、ロードバランサーの待機時間より長くする。ロードバランサーの待機時間の既定は60秒。
   const keepAliveTimeoutMs =
     integer(envValues, "APP_KEEP_ALIVE_TIMEOUT_SECONDS", 65, SECONDS_RANGE, errors) * SECOND_MS;
   const logLevel = oneOf(envValues, "APP_LOG_LEVEL", LOG_LEVELS, isProduction ? "info" : "debug", errors);

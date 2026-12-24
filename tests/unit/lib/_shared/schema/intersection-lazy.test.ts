@@ -14,12 +14,12 @@ describe("intersection", () => {
   const idAndName = $intersection([hasId, hasName], { required: true });
   type IdAndName = Infer<typeof idAndName>;
 
-  it("合成する各objectの出力を1つにまとめる", () => {
+  it("合成する各objectの出力を1つに統合する", () => {
     const parsed: IdAndName = idAndName.parse({ id: 1, name: "Alice" });
     assert.deepEqual(parsed, { id: 1, name: "Alice" });
   });
 
-  it("いずれか1つのobjectでも拒否すれば失敗し、拒否したすべてのobjectのissueを返す", () => {
+  it("いずれか1つのobjectでも拒否した場合は失敗し、拒否した全てのobjectのissueを返却する", () => {
     const result = idAndName.safeParse({});
     assert.ok(!result.success);
     const paths = new Set(result.error.issues.map((issue) => issue.path.join(".")));
@@ -27,7 +27,7 @@ describe("intersection", () => {
     assert.ok(paths.has("name"));
   });
 
-  it("オブジェクト以外は拒否し、invalid_typeは1つだけを返す", () => {
+  it("オブジェクト以外は拒否し、`invalid_type`は1つのみを返却する", () => {
     const result = idAndName.safeParse("nope");
     assert.ok(!result.success);
     assert.deepEqual(
@@ -36,7 +36,7 @@ describe("intersection", () => {
     );
   });
 
-  it("どのobjectにも無いキーは捨て、足りない必須の項目はその項目のissueにする", () => {
+  it("どのobjectにもないキーは除外し、不足する必須の項目はその項目のissueにする", () => {
     assert.deepEqual(idAndName.safeParse({ id: 1, name: "Alice", extra: "x" }), {
       success: true,
       data: { id: 1, name: "Alice" },
@@ -67,7 +67,7 @@ describe("lazy", () => {
     { required: true },
   );
 
-  it("自分自身を参照する形を検証できる", () => {
+  it("自分自身を参照する形を検証可能", () => {
     const input: TreeNode = {
       value: 1,
       children: [
@@ -78,13 +78,13 @@ describe("lazy", () => {
     assert.deepEqual(treeNode.parse(input), input);
   });
 
-  it("深い位置のissueもpathが正しい", () => {
+  it("深い位置のissueも`path`が正しい", () => {
     const result = treeNode.safeParse({ value: 1, children: [{ value: "x", children: [] }] });
     assert.ok(!result.success);
     assert.deepEqual(result.error.issues[0]?.path, ["children", 0, "value"]);
   });
 
-  it("初回利用時に1度だけ解決する", () => {
+  it("初回の使用時に1回のみ解決する", () => {
     let calls = 0;
     const inner = $number({ required: true });
     const wrapped = $lazy(() => {
@@ -98,7 +98,7 @@ describe("lazy", () => {
     assert.equal(wrapped.schema, inner);
   });
 
-  it("walk()は中のスキーマを辿り、自分自身への参照はそこで打ち切る", () => {
+  it("`walk()`は中のスキーマを走査し、自分自身への参照はそこで中断する", () => {
     const paths = walk(treeNode).map((f) => f.path.join("."));
     assert.deepEqual(paths, ["value", "children"]);
 

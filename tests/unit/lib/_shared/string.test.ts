@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { graphemeLength, toHalfWidth, toHyphen } from "../../../../src/lib/_shared/string.ts";
 
 describe("graphemeLength", () => {
-  it("絵文字（サロゲートペア、ZWJ）と結合文字を1文字に数える", () => {
+  it("絵文字（サロゲートペア、ZWJ）と結合文字を1文字とカウントする", () => {
     assert.equal(graphemeLength("abc"), 3);
     assert.equal(graphemeLength("😀😀"), 2);
     assert.equal(graphemeLength("👨‍👩‍👧‍👦"), 1);
@@ -19,11 +19,11 @@ describe("toHyphen", () => {
 });
 
 describe("toHalfWidth", () => {
-  it("全角の英数字と記号と全角スペースを半角に変換", () => {
+  it("全角の英数字と記号と全角スペースを半角に変換する", () => {
     assert.equal(toHalfWidth("ＡＢＣ　１２３－（）＠"), "ABC 123-()@");
   });
 
-  it("かなと漢字と半角は維持", () => {
+  it("仮名と漢字と半角は維持する", () => {
     assert.equal(toHalfWidth("テスト 日本語 abc"), "テスト 日本語 abc");
   });
 });

@@ -3,11 +3,11 @@ import type { Dynamic, Issue, IssueSeverity, ParseContext, PathSegment, UnknownK
 
 export type ParseOptions = {
   /**
-   * 動的な制約と refine に ctx.data として渡す。
+   * 動的な制約と`refine`に`ctx.data`として指定する。
    */
   readonly data?: Readonly<Record<string, unknown>> | undefined;
   /**
-   * 未知の項目があったオブジェクトごとに呼ばれる。スキーマのunknownKeyの指定によらない。
+   * 未知の項目があったオブジェクトごとに`parse()`が呼び出す。スキーマの`unknownKey`の指定によらない。
    */
   readonly onUnknownKeys?: UnknownKeysHandler | undefined;
 };
@@ -28,12 +28,19 @@ export abstract class Schema<Output> {
 
   abstract _parse(input: unknown, ctx: ParseContext): InternalResult<Output>;
 
+  /**
+   * 検証した値を返却する。重大度が`error`のissueが1つでもある場合は、`SchemaError`をスローする。
+   */
   parse(input: unknown, options: ParseOptions = {}): Output {
     const result = this._parse(input, rootContext(input, options));
     if (!result.success) throw new SchemaError(result.issues);
     return result.data;
   }
 
+  /**
+   * 例外をスローせずに検証する。
+   * 重大度が`error`のissueがない場合は成功（`success: true`）を返却する。`warning`・`info`のissueは、`issues`に格納する。
+   */
   safeParse(input: unknown, options: ParseOptions = {}): ParseResult<Output> {
     const result = this._parse(input, rootContext(input, options));
     return result.success ? result : { success: false, error: new SchemaError(result.issues) };
@@ -44,10 +51,17 @@ export type Infer<T extends Schema<any>> = T extends Schema<infer O> ? O : never
 
 export type RequiredOption = boolean | { readonly nullable?: boolean };
 
+/**
+ * `required`の指定が未入力を拒否するもの（`true`かオブジェクト）の場合は`true`。
+ */
 export function isRequired(required: RequiredOption | undefined): boolean {
   return required === true || typeof required === "object";
 }
 
+/**
+ * `required`の指定が`undefined`を拒否しつつ`null`は許容するもの（`{ nullable: true }`）の場合は`true`。
+ * 空白のみの文字列は`null`に変換してから、検証するためこの指定では拒否しない。
+ */
 export function allowsNull(required: RequiredOption | undefined): boolean {
   return typeof required === "object" && required.nullable === true;
 }
@@ -72,18 +86,18 @@ export type Nullish<T, R extends boolean | object> =
 type ResolvedValue<V> = V extends DynamicFunction ? ReturnType<V> : V;
 
 /**
- * 動的な option を値に直した options の型。
+ * 動的な制約を値に変換した`options`の型。
  */
 export type Resolved<O> = {
   readonly [K in keyof O]: K extends "refine" | "default" ? O[K] : ResolvedValue<O[K]>;
 };
 
 /**
- * スキーマが持つ options の型。
- * - 渡した項目: 書いたとおりの型
- * - 省略した項目: All の型
+ * スキーマが保持する`options`の型。
+ * - 指定した項目: 記述した通りの型
+ * - 省略した項目: `All`の型
  *
- * ※ instanceof で絞り込むと型引数が any になるため、そのときは All にする。
+ * ※ `instanceof`で絞り込んだ場合は、型引数が`any`に推論されるため`All`にする。
  */
 export type Options<O, All> = 0 extends 1 & O ? All : O & Omit<All, keyof O>;
 
@@ -97,7 +111,14 @@ export interface RefineIssue {
 
 export interface CommonOptions<T> {
   readonly required?: Dynamic<RequiredOption>;
+  /**
+   * 入力が`undefined`の場合に、代わりに検証する値を指定する。関数を指定した場合はその戻り値を使用する。
+   * `null`と空白のみの文字列には使用しない。
+   */
   readonly default?: T | (() => T);
+  /**
+   * `true`を指定した場合は、検証の前の変換（文字列から数値への変換等）をしない。
+   */
   readonly strict?: boolean;
   readonly label?: string;
   readonly refine?: (value: T, ctx: ParseContext) => RefineIssue | RefineIssue[] | false | null | undefined | void;
@@ -139,6 +160,9 @@ export abstract class ConfigurableSchema<T, O extends CommonOptions<T>> extends 
     options: Resolved<this["options"]>,
   ): InternalResult<T>;
 
+  /**
+   * 未入力（`undefined`・`null`）を許容するようにした複製を返却する。`default`は継承しない。
+   */
   optional(): ConfigurableSchema<T, OptionalOptions<T, O>> {
     const { default: _default, ...rest } = this.options;
     const options = { ...rest, required: false };

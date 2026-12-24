@@ -13,6 +13,10 @@ const ASSETS = {
   scripts: [asset(import.meta.resolve("./_client/form.ts"))],
 };
 
+/**
+ * `<form>`を出力する。`method="post"`の場合は、CSRFトークンの項目を出力する。
+ * 併せて読み込むスクリプトが、送信中の再送信を防止する。ブラウザ標準の入力チェックも無効にする。
+ */
 export function Form({ req, className, children, ...props }: Props): Html {
   return withAssets(
     <form {...props} className={["_form", className]}>

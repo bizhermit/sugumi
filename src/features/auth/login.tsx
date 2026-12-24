@@ -8,7 +8,7 @@ import type { Issue } from "../../lib/_shared/schema/types.ts";
 import { inputAttributes } from "../../web/_shared/form.ts";
 import { validateRequestForm } from "../../web/form.ts";
 import { i18nSlot } from "../../web/i18n.ts";
-import { page } from "../../web/html-document.tsx";
+import { page } from "../../web/page.ts";
 import { remoteAddressSlot } from "../../web/remote-address.ts";
 import type { Endpoint } from "../../web/routes.ts";
 import { DEFAULT_RETURN_PATH, loginSchema, RETURN_TO_PARAM_NAME } from "./_shared/login.ts";
@@ -124,6 +124,7 @@ const post: Endpoint = {
       });
     }
 
+    // 受信したセッションをここで削除しない場合は、期限まで有効なまま保持される。Cookieは新しいセッションで上書きするため。
     const previousSession = await findSession(db, session, req);
     if (previousSession != null) {
       await deleteSession(db, previousSession.token);
@@ -135,6 +136,7 @@ const post: Endpoint = {
     const headers = new Headers({ Location: returnTo ?? DEFAULT_RETURN_PATH });
     headers.append("set-cookie", sessionCookie(token));
     headers.append("set-cookie", deviceCookie(login, device.token));
+    // ログイン前のトークンは、共用の端末でログイン画面を表示した人にも知られている可能性がある。そのため、ログイン後のリクエストでは拒否されるよう再発行する。
     headers.append("set-cookie", createCsrfCookie(createCsrfToken()));
     return new Response(null, { status: 303, headers });
   },

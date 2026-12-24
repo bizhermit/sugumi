@@ -69,6 +69,12 @@ export class ArraySchema<T, const O extends ArrayOptions<T> = {}> extends Config
   }
 }
 
+/**
+ * 配列のスキーマを生成する。
+ * 長さの制約に反する場合は、要素を検証せずに失敗にする。
+ *
+ * @param element 各要素のスキーマ。
+ */
 export function $array<T, const O extends ArrayOptions<T> = {}>(
   element: Schema<T>,
   options: O & ArrayOptions<T> = {} as O,

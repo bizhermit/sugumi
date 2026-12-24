@@ -10,7 +10,7 @@ describe("i18n", () => {
   let server: TestServer;
 
   before(async () => {
-    // DBを使用しないため繋がらないURLを使用する
+    // DBを使用しないため、接続不可のURLを使用する。
     server = await startTestServer(createDb("postgres://localhost/unused", createTestLogger()));
   });
 
@@ -24,7 +24,7 @@ describe("i18n", () => {
     return await res.text();
   }
 
-  it("言語の指定がなければ既定の言語で表示する", async () => {
+  it("言語の指定がない場合は、既定の言語で表示する", async () => {
     const html = await loginPage({});
     assert.match(html, /<html lang="ja"/);
     assert.match(html, /<h1>ログイン<\/h1>/);
@@ -53,7 +53,7 @@ describe("i18n", () => {
     return version;
   }
 
-  it("ページに出したバージョンのURLで、どの言語リソースもキャッシュできる形で配信する", async () => {
+  it("ページに出力したバージョンのURLでどの言語リソースもキャッシュ可能な形で配信する", async () => {
     const version = await i18nVersion();
     const bodies = await Promise.all(
       [undefined, "auth" as const, "form" as const].map(async (addon) => {
@@ -69,13 +69,13 @@ describe("i18n", () => {
     assert.match(bodies[2] ?? "", /"form\.password\.show":/);
   });
 
-  it("バージョンが合わないURLの言語リソースは、毎回サーバーに確かめさせる", async () => {
+  it("バージョンが一致しないURLの言語リソースは、毎回サーバーに確認させる", async () => {
     const res = await fetch(`${server.baseUrl}${i18nUrl("en", "form", "0000000000000000")}`);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("cache-control"), "no-cache");
   });
 
-  it("サーバーは、レイアウトに関係なくすべてのaddonの文言を引ける", () => {
+  it("サーバーはレイアウトに関係なく、全てのaddonの文言を取得可能", () => {
     const { t } = resolveI18n(new Request("http://localhost/", { headers: { "accept-language": "en" } }));
     assert.equal(t("auth.login.title"), "Log in");
     assert.equal(t("form.password.show"), "Show password");

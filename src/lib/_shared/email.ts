@@ -23,7 +23,7 @@ function isIpv6Address(value: string): boolean {
     count += 1;
   }
   if (!groups.every((group) => /^[0-9a-fA-F]{1,4}$/.test(group))) return false;
-  // RFC 5321 では "::" が省略するのは 2 グループ以上。
+  // RFC 5321の`::`は2グループ以上を省略する。
   return halves.length === 2 ? count <= IPV6_GROUP_COUNT - 2 : count === IPV6_GROUP_COUNT;
 }
 
@@ -39,7 +39,9 @@ function isDomain(value: string): boolean {
 }
 
 /**
- * RFC 5321 の Mailbox 文法で判定する。
+ * RFC 5321のMailbox文法に基づいて判定する。
+ * ただし文法より狭い。ドメインは`.`で区切った2つ以上のラベルで構成され、末尾のラベルが数字のみでないものに限る。
+ * `[…]`の形のアドレスは、IPv4と`IPv6:`で始まるもののみを許容する。
  */
 export function isEmail(value: string): boolean {
   const at = value.lastIndexOf("@");

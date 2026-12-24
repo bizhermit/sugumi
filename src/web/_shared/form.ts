@@ -23,18 +23,24 @@ import type { HtmlElements } from "./html-attributes.ts";
 export type FormValues = Readonly<Record<string, string>>;
 
 /**
- * - issues: スキーマが出したものを重大度で絞らずにすべて含む
- * - ok: issues に重大度 error のものがないとき true
- * - values: 再表示のための入力値
+ * - `issues`: スキーマが生成したものを重大度で抽出せずに全て含む。
+ * - `ok`: `issues`に重大度`error`のものがない場合は`true`
+ * - `values`: 再表示のための入力値
  */
 export type FormResult<T> =
   | { readonly ok: true; readonly data: T; readonly issues: readonly Issue[] }
   | { readonly ok: false; readonly issues: readonly Issue[]; readonly values: FormValues };
 
+// 代入（`target[key] = value`）では`key`が`__proto__`の場合に項目が追加されず、`target`のプロトタイプが変更される。
 function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/**
+ * フォームをスキーマオブジェクトに変換する。
+ * 同じ名前の項目が複数あるか、スキーマでその項目が配列の場合は配列にする。それ以外は1つ目の値にする。
+ * CSRFトークンの項目は除外する。
+ */
 export function formToObject<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   form: FormData,
@@ -53,6 +59,13 @@ export function formToObject<S extends Shape, O extends ObjectOptions<InferShape
   return values;
 }
 
+/**
+ * フォームをスキーマで検証する。
+ *
+ * @returns `ok`で区別する検証の状態。
+ *   - `true`: 検証成功。`data`は検証後の値。
+ *   - `false`: 検証失敗。`values`にはスキーマにある項目の内、値が文字列のもののみを設定する。
+ */
 export function validateForm<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   form: FormData,
@@ -61,7 +74,7 @@ export function validateForm<S extends Shape, O extends ObjectOptions<InferShape
   const input = formToObject(schema, form);
   const result = schema.safeParse(input, options);
   if (result.success) {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 入力は常にオブジェクトのためundefined/nullにはならない。
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 入力は常にオブジェクトであるため。
     return { ok: true, data: result.data as InferShape<S>, issues: result.issues ?? [] };
   }
   const values: Record<string, string> = {};
@@ -78,13 +91,14 @@ export type InputAttributes = Pick<
 >;
 
 /**
- * 動的な制約を決めるための、今のフォームの状態。
- * values は formToObject() の戻り値、data は validateForm() に渡すものと同じ付加情報。
+ * 動的な制約を決定するために指定する今のフォームの状態。
+ * - `values`: `formToObject()`の戻り値
+ * - `data`: `validateForm()`に指定するものと同じ付加情報
  */
 export type InputAttributesCurrent = Pick<ParseOptions, "data"> & Pick<ParseContext, "values">;
 
-// 今の状態がないときは、動的な制約を属性にしない。描画時の値で付けた属性は、条件側の入力が変わっても残り、
-// JSが無効だと正しい入力を送信できなくなるため。
+// 今の状態がない場合は、動的な制約を属性にしない。描画時の値で設定した属性は、条件側の入力が変更された場合も保持されるため。
+// JSが無効の場合は、保持された属性によりブラウザが正しい入力の送信を拒否する。
 function staticValue<T>(value: Dynamic<T> | undefined): T | undefined {
   return typeof value === "function" ? undefined : value;
 }
@@ -93,6 +107,13 @@ function requiredAttribute(required: Dynamic<RequiredOption> | undefined): Pick<
   return isRequired(staticValue(required)) ? { required: true } : {};
 }
 
+/**
+ * スキーマの項目の制約を`<input>`の属性にして返却する。
+ * 関数で指定した動的な制約は、`current`を指定した場合のみ属性にする。
+ *
+ * @param name スキーマの項目名。
+ *   スキーマにない項目名の場合は、例外をスローする。
+ */
 export function inputAttributes<S extends Shape, O extends ObjectOptions<InferShape<S>>>(
   schema: ObjectSchema<S, O>,
   name: keyof S & string,
@@ -162,7 +183,7 @@ export function inputAttributes<S extends Shape, O extends ObjectOptions<InferSh
   }
   if (field instanceof BooleanSchema) {
     const o = ctx == null ? field.options : field.resolve(ctx);
-    // チェックボックスのrequiredは「チェック済み」であるため、falseも拒否する指定のときだけ付ける。
+    // チェックボックスの`required`は「チェック済み」であるため、`false`も拒否する指定の場合のみ設定する。
     return disallowsFalse(staticValue(o.required)) ? { required: true } : {};
   }
   if (field instanceof ConfigurableSchema) {

@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { METHODS, type Method, type Middleware, type RouteHandler, type RouteMap } from "./routes.ts";
 import { Readable } from "node:stream";
-import { htmlDocument, Page } from "./html-document.tsx";
+import { htmlDocument } from "./html-document.tsx";
+import { Page } from "./page.ts";
 import { appSlot, type AppContext } from "./context.ts";
 import { serveAsset } from "./assets.ts";
 import { ASSETS_PREFIX } from "./_shared/asset-url.ts";
@@ -24,8 +25,8 @@ import { remoteAddressSlot, resolveRemoteAddress } from "./remote-address.ts";
 import { i18nSlot, resolveI18n } from "./i18n.ts";
 import { parseRequestUrl } from "./request-url.ts";
 
-// Nodeはリクエスト行とヘッダを合わせて16KBまで受け付ける。
-// そのまま出すと、Dockerが16KBを超える行を分割し、1行に1レコードの形が崩れる。
+// Nodeはリクエスト行とヘッダーを合計で16KBまで許容する。
+// そのまま出力した場合はDockerが16KBを超過する行を分割するため、1行に1レコードの形が崩れる。
 const MAX_LOGGED_URL_LENGTH = 1024;
 
 function run(middleware: readonly Middleware[], handler: RouteHandler, req: Request): Promise<Response> {
@@ -68,11 +69,12 @@ function createErrorResponse(status: number): Response {
 }
 
 async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, res: ServerResponse) {
+  // --- リクエストの解析 ---
   const start = performance.now();
   const target = req.url ?? "";
   const url = parseRequestUrl(target);
   const method = req.method ?? "GET";
-  // 解析できなかった場合はパスもクエリも取り出せないため、調査できるように受け取ったものをそのまま出す。
+  // 解析不可の場合はパスもクエリも取得不可。受信したものをそのまま出力して調査可能にする。
   const requestFields =
     url == null
       ? { method, url: target.slice(0, MAX_LOGGED_URL_LENGTH) }
@@ -80,6 +82,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   const requestId = crypto.randomUUID();
   const logger = app.logger.child({ requestId });
 
+  // --- ルートの処理 ---
   let response: Response;
   let setCookie: string | undefined;
   try {
@@ -87,7 +90,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       throw new HttpError(400, "リクエストURLが不正です。");
     }
     const route = routes[url.pathname];
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `Method`以外の文字列の場合も、ルートにないキーを参照して`undefined`を取得するのみであるため。
     const endpoint = route?.[method === "HEAD" ? "GET" : (method as Method)];
     if (url.pathname.startsWith(ASSETS_PREFIX)) {
       response = serveAsset(toRequest(req, url), url);
@@ -115,6 +118,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
       appSlot.set(request, { ...app, logger });
       i18nSlot.set(request, resolveI18n(request));
       response = await run(endpoint.middleware ?? [], endpoint.handler, request);
+      // ヘルスチェックのようにCookieを保持しないクライアントに毎回発行しないよう、ページ（`text/html`）で応答する場合のみ発行する。
       if (isNewToken && response.headers.get("content-type")?.startsWith("text/html")) {
         setCookie = createCsrfCookie(token);
       }
@@ -129,6 +133,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
     }
   }
 
+  // --- レスポンスのヘッダー ---
   const headers = new Headers(response.headers);
   applySecurityHeaders(headers);
   if (setCookie != null) {
@@ -140,15 +145,16 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
     record["set-cookie"] = cookies;
   }
   if (!req.complete) {
-    // ボディのないリクエストで接続を閉じるのを防ぐため、受信済みのデータがcompleteに反映されるのを待つ。
+    // ボディのないリクエストで接続を切断することを防止するため、受信済みのデータが`complete`に反映されるまで待機する。
     await setImmediate();
   }
   if (!req.complete) {
-    // リクエストボディを受け取り終える前に応答した場合でも、同じ接続の次のリクエストを待機させない。
+    // リクエストボディの受信が完了する前に応答した場合も、同じ接続の次のリクエストを待機させない。
     record["connection"] = "close";
   }
   res.writeHead(response.status, record);
 
+  // --- レスポンスの送信 ---
   try {
     if (response.body == null || method === "HEAD") {
       await response.body?.cancel();
@@ -163,6 +169,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
     res.destroy();
   }
 
+  // --- アクセスログ ---
   logger.info("リクエストを処理しました。", {
     ...requestFields,
     status: response.status,
@@ -170,10 +177,20 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   });
 }
 
+/**
+ * NodeのHTTPサーバーに指定するリクエストハンドラーを返却する。
+ * `routes`に次の誤りがある場合は、例外をスローする。
+ * - `static/`のファイルとパスが重複する。
+ * - GETに`body`を指定している。
+ * - `body.maxBytes`が正の整数でない。
+ *
+ * @param app ハンドラーが`appSlot`で取得する値。
+ *   `logger`はリクエストごとに`requestId`を付与したものに変更する。
+ */
 export function createApp(routes: RouteMap, app: AppContext) {
   for (const path of staticPaths()) {
     if (routes[path] != null) {
-      throw new Error(`static${path}とルートの${path}が重複しています。`);
+      throw new Error(`${path} : static/のファイルとパスが重複しています。`);
     }
   }
   for (const [path, route] of Object.entries(routes)) {
@@ -181,11 +198,13 @@ export function createApp(routes: RouteMap, app: AppContext) {
       const body = route[method]?.body;
       if (body == null) continue;
       if (isSafeMethod(method)) {
-        throw new Error(`${path}の${method}にbodyは指定できません。`);
+        throw new Error(`[${method}] ${path} : bodyは指定できません。`);
       }
-      // NaNだとリクエストボディの大きさとの比較が常に偽になり、上限なしで受け取れてしまう。
+      // `NaN`の場合はリクエストボディの大きさとの比較が常に偽を返却するため上限なしで受信する。
       if (body.maxBytes != null && !(Number.isSafeInteger(body.maxBytes) && body.maxBytes > 0)) {
-        throw new Error(`${path}の${method}のbody.maxBytesが正の整数ではありません。`);
+        throw new Error(
+          `[${method}] ${path} : body.maxBytesには正の整数を指定してください（指定値: ${body.maxBytes}）。`,
+        );
       }
     }
   }

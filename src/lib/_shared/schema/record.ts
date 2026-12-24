@@ -75,6 +75,7 @@ export class RecordSchema<T, const O extends RecordOptions<T> = {}> extends Conf
     for (const key of keys) {
       const result = this.element._parse(input[key], { ...ctx, path: [...ctx.path, key] });
       if (result.success) {
+        // 代入（`output[key] = …`）では`key`が`__proto__`の場合に項目が追加されず、`output`のプロトタイプが変更される。
         Object.defineProperty(output, key, {
           value: result.data,
           enumerable: true,
@@ -93,6 +94,10 @@ export class RecordSchema<T, const O extends RecordOptions<T> = {}> extends Conf
   }
 }
 
+/**
+ * キーが任意の文字列のオブジェクトのスキーマを生成し、値は全て`element`で検証する。
+ * `minLength`・`maxLength`・`length`は、キーの数に対する制約。反する場合は値を検証せずに失敗にする。
+ */
 export function $record<T, const O extends RecordOptions<T> = {}>(
   element: Schema<T>,
   options: O & RecordOptions<T> = {} as O,

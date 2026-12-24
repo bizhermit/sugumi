@@ -8,7 +8,7 @@ import { deleteAccounts, deleteAddressFailures, prepareTestDb } from "../helpers
 import { TEST_LOGIN_LIMITS } from "../helpers/limits.ts";
 import { startTestServer, type TestServer } from "../helpers/server.ts";
 
-/* oxlint-disable no-await-in-loop */
+/* oxlint-disable no-await-in-loop -- 試行は順番に実行する必要があるため、ループの中で待機する。 */
 
 const PREFIX = "test-password-";
 const USERNAME = `${PREFIX}user1`;
@@ -16,7 +16,7 @@ const LOCK_USERNAME = `${PREFIX}user2`;
 const CHANGE_USERNAME = `${PREFIX}user3`;
 const PASSWORD = "correct-pass";
 const NEW_PASSWORD = "new-correct-pass";
-const ADDRESS = "203.0.113.3"; // 接続元ごとの制限に他のテストの失敗が混ざらないように、このファイル専用の接続元を固定
+const ADDRESS = "203.0.113.3"; // 接続元ごとの制限に他のテストの失敗が混入しないように、このファイル専用の接続元に固定する。
 const PATH = "/user/password";
 
 function cookieValue(res: Response, name: string): string | undefined {
@@ -92,13 +92,13 @@ describe("password change", () => {
     return post(PATH, auth, { _csrf: auth.csrf, ...fields });
   }
 
-  it("未ログイン中は/loginへ画面遷移する", async () => {
+  it("未ログイン中は`/login`へ画面遷移する", async () => {
     const res = await get(PATH);
     assert.equal(res.status, 303);
     assert.equal(res.headers.get("location"), "/login?to=%2Fuser%2Fpassword");
   });
 
-  it("ログイン中は入力欄とnavのリンクを表示する", async () => {
+  it("ログイン中は入力欄と`nav`のリンクを表示する", async () => {
     const auth = await loginSession(USERNAME);
     const res = await get(PATH, auth);
     assert.equal(res.status, 200);
@@ -112,42 +112,42 @@ describe("password change", () => {
 
   for (const [label, fields, name, message] of [
     [
-      "現在のパスワードが空",
+      "現在のパスワードが空の",
       { currentPassword: "", newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
       "currentPassword",
-      "現在のパスワードを入力してください",
+      "現在のパスワードを入力してください。",
     ],
     [
       "新しいパスワードが最小文字数に満たない",
       { currentPassword: PASSWORD, newPassword: "p".repeat(newPassword.options.minLength - 1), confirmPassword: "p" },
       "newPassword",
-      `新しいパスワードは${newPassword.options.minLength}文字以上で入力してください`,
+      `新しいパスワードは${newPassword.options.minLength}文字以上で入力してください。`,
     ],
     [
       "確認が一致しない",
       { currentPassword: PASSWORD, newPassword: NEW_PASSWORD, confirmPassword: `${NEW_PASSWORD}x` },
       "confirmPassword",
-      "新しいパスワードと一致しません",
+      "新しいパスワードと一致しません。",
     ],
     [
-      "現在のパスワードが違う",
+      "現在のパスワードが一致しない",
       { currentPassword: "wrong-pass", newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD },
       "currentPassword",
-      "現在のパスワードが違います",
+      "現在のパスワードが違います。",
     ],
     [
       "新しいパスワードが現在と同じ",
       { currentPassword: PASSWORD, newPassword: PASSWORD, confirmPassword: PASSWORD },
       "newPassword",
-      "現在のパスワードと違うものを入力してください",
+      "現在のパスワードと違うものを入力してください。",
     ],
   ] as const) {
-    it(`${label}なら400を返し、文言付きで画面を表示する`, async () => {
+    it(`${label}場合は400で応答し、文言付きで画面を表示する`, async () => {
       const auth = await loginSession(USERNAME);
       const res = await change(auth, fields);
       assert.equal(res.status, 400);
       const html = await res.text();
-      // 同じ欄に別のメッセージが先に並んでいても通す。
+      // 同じ欄に別のメッセージが先に表示されている場合も許容する。
       assert.match(
         html,
         new RegExp(
@@ -158,7 +158,7 @@ describe("password change", () => {
     });
   }
 
-  it("現在のパスワードの間違いが続くとアカウントをロックし、ログインもできなくなる", async () => {
+  it("現在のパスワードの誤りが連続した場合は、アカウントをロックしてログインも拒否する", async () => {
     const auth = await loginSession(LOCK_USERNAME);
     const fields = { currentPassword: "wrong-pass", newPassword: NEW_PASSWORD, confirmPassword: NEW_PASSWORD };
     for (let i = 1; i < TEST_LOGIN_LIMITS.maxFailedAttempts; i++) {
@@ -173,7 +173,7 @@ describe("password change", () => {
     assert.equal((await login(LOCK_USERNAME, PASSWORD)).status, 401);
   });
 
-  it("変更に成功すると完了画面へ画面遷移し、他のセッションを失効させ、新しいパスワードでログインできる", async () => {
+  it("変更に成功した場合は完了画面へ画面遷移し、他のセッションを失効させ、新しいパスワードでログイン可能", async () => {
     const other = await loginSession(CHANGE_USERNAME);
     const auth = await loginSession(CHANGE_USERNAME);
     const res = await change(auth, {

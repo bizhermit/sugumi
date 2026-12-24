@@ -16,7 +16,7 @@ describe("parseNumber", () => {
     assert.equal(parseNumber("－１"), -1);
   });
 
-  it("数値にできない文字列はundefined", () => {
+  it("数値に変換不可の文字列は`undefined`", () => {
     for (const text of ["", "abc", "0x10", "1e3", "Infinity", "1.", ".5", "1 000", "1,2,3", ",1", "1,", "1,,000"]) {
       assert.equal(parseNumber(text), undefined, text);
     }
@@ -24,11 +24,11 @@ describe("parseNumber", () => {
 });
 
 describe("formatNumber", () => {
-  it("桁区切りを付ける", () => {
+  it("桁区切りを付与する", () => {
     assert.equal(formatNumber(1234567.891), "1,234,567.891");
   });
 
-  it("decimalsを指定すればその桁数に揃える", () => {
+  it("`decimals`を指定した場合は、その桁数に統一する", () => {
     assert.equal(formatNumber(1234.5, 2), "1,234.50");
     assert.equal(formatNumber(1234.567, 2), "1,234.57");
     assert.equal(formatNumber(1234, 0), "1,234");

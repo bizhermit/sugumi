@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
 import { runClientScript } from "./helpers/client.ts";
 
-// テストはNode.js向けの型設定でコンパイルするため、documentを使うソースは直接importできない。
+// テストはNode.js向けの型設定でコンパイルするため、`document`を使用するソースは直接`import`不可。
 const PASSWORD_INPUT = new URL("../../public/components/form/password-input.js", import.meta.url).href;
 
 function mockFetch(t: TestContext, respond: (url: string) => Response) {
   return t.mock.method(globalThis, "fetch", (url: string) => Promise.resolve(respond(url)));
 }
 
-describe("loadI18n（password-input.jsから呼ぶ）", () => {
+describe("`password-input.js`から呼び出す`loadI18n`", () => {
   let labels: string[];
   let loaded = 0;
 
-  // 同じURLは2回目から実行されないため、URLを変える。
+  // 同じURLは2回目から実行されないためURLを変更する。
   async function loadScript(): Promise<void> {
     loaded += 1;
     await import(`${PASSWORD_INPUT}?${loaded}`);
@@ -40,7 +40,7 @@ describe("loadI18n（password-input.jsから呼ぶ）", () => {
     Reflect.deleteProperty(globalThis, Symbol.for("app.i18n"));
   });
 
-  it("addonなしの文言と渡したaddonの文言を、ページの言語とバージョンのURLで取得する", async (t) => {
+  it("addonなしの文言と指定したaddonの文言をページの言語とバージョンのURLで取得する", async (t) => {
     const fetched = mockFetch(t, (url) =>
       Response.json(url.includes(".form.") ? { "form.password.show": "表示" } : {}),
     );
@@ -52,21 +52,21 @@ describe("loadI18n（password-input.jsから呼ぶ）", () => {
     assert.deepEqual(labels, ["表示"]);
   });
 
-  it("複数のスクリプトが同時に呼んだ場合は、同じ言語リソースの通信を1回にまとめる", async (t) => {
+  it("複数のスクリプトが同時に呼び出した場合は、同じ言語リソースの通信を1回に集約する", async (t) => {
     const fetched = mockFetch(t, () => Response.json({ "form.password.show": "表示" }));
     await Promise.all([loadScript(), loadScript()]);
     assert.equal(fetched.mock.callCount(), 2);
     assert.deepEqual(labels, ["表示", "表示"]);
   });
 
-  it("取得済みの言語リソースは、後から呼ばれても通信しない", async (t) => {
+  it("取得済みの言語リソースは、後から呼び出された場合も通信しない", async (t) => {
     const fetched = mockFetch(t, () => Response.json({ "form.password.show": "表示" }));
     await loadScript();
     await loadScript();
     assert.equal(fetched.mock.callCount(), 2);
   });
 
-  it("言語リソースを取得できない場合は、警告を出してキーをそのまま表示する", async (t) => {
+  it("言語リソースが取得不可の場合は、警告を出力してキーをそのまま表示する", async (t) => {
     const warned = t.mock.method(console, "warn", () => {});
     mockFetch(t, (url) => (url.includes(".form.") ? new Response("Not Found", { status: 404 }) : Response.json({})));
     await loadScript();
@@ -74,7 +74,7 @@ describe("loadI18n（password-input.jsから呼ぶ）", () => {
     assert.equal(warned.mock.callCount(), 1);
   });
 
-  it("取得に失敗した後で呼ばれた場合は、失敗した言語リソースだけを取得し直す", async (t) => {
+  it("取得に失敗した後で呼び出された場合は、失敗した言語リソースのみを再取得する", async (t) => {
     t.mock.method(console, "warn", () => {});
     const failed = mockFetch(t, (url) =>
       url.includes(".form.") ? new Response("Not Found", { status: 404 }) : Response.json({}),
@@ -112,7 +112,7 @@ describe("onI18nLoad", () => {
     Reflect.deleteProperty(globalThis, Symbol.for("app.i18n"));
   });
 
-  it("取得を待たずに戻り、取得し終えたらrunを呼ぶ", async (t) => {
+  it("取得を待機せずに終了し、取得が完了した後に`run`を呼び出す", async (t) => {
     mockFetch(t, (url) => Response.json(url.includes(".form.") ? { "form.password.show": "表示" } : {}));
     const { calls } = await runClientScript(`
       ${IMPORT}
@@ -126,7 +126,7 @@ describe("onI18nLoad", () => {
     assert.deepEqual(calls, ["呼び出し元の終わり", "表示"]);
   });
 
-  it("文言が取得済みの場合でも、呼び出し元の処理が終わった後にrunを呼ぶ", async (t) => {
+  it("文言が取得済みの場合も、呼び出し元の処理が終了した後に`run`を呼び出す", async (t) => {
     mockFetch(t, () => Response.json({ "form.password.show": "表示" }));
     const { calls } = await runClientScript(`
       ${IMPORT}
@@ -141,7 +141,7 @@ describe("onI18nLoad", () => {
     assert.deepEqual(calls, ["呼び出し元の終わり", "表示"]);
   });
 
-  it("言語リソースを取得できない場合も、runを呼ぶ", async (t) => {
+  it("言語リソースが取得不可の場合も`run`を呼び出す", async (t) => {
     t.mock.method(console, "warn", () => {});
     mockFetch(t, () => new Response("Not Found", { status: 404 }));
     const { calls } = await runClientScript(`

@@ -7,10 +7,11 @@ import type { LoginAccount } from "./login-account.ts";
 
 const COOKIE_NAME = "session";
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/; // 32バイトのbase64url
+// リクエストの度にDBを更新しないよう、最後のアクセスの時刻は前の更新からこの時間が経過した場合のみ更新する。
 const TOUCH_INTERVAL_MS = 60 * 1000;
 
 export type Session = {
-  readonly token: string; // Cookieに入れるトークン。ログやDBに書き込んではならない
+  readonly token: string; // Cookieに設定するトークン。ログやDBに記録してはならない。
   readonly account: LoginAccount;
 };
 
@@ -65,6 +66,14 @@ WHERE
   token_hash = $2
 `;
 
+/**
+ * リクエストのCookieからセッションを取得する。
+ * セッションは最後のアクセスから`limits.idleTimeoutMs`か、作成から`limits.absoluteTimeoutMs`が経過した場合に失効する。失効している場合は削除する。
+ * 最後のアクセスの時刻は、前の更新から1分以上経過した場合のみ更新する。
+ *
+ * @returns セッション。
+ *   Cookieがないか、セッションがないか、失効している場合は`undefined`。
+ */
 export async function findSession(db: DataBase, limits: SessionLimits, req: Request): Promise<Session | undefined> {
   const token = readCookie(req, COOKIE_NAME);
   if (token == null || !TOKEN_PATTERN.test(token)) return undefined;
@@ -99,6 +108,12 @@ INSERT INTO sessions (
 ) VALUES ($1, $2, $3, $3)
 `;
 
+/**
+ * セッションを作成する。併せて失効したセッションを全てのアカウントから削除する。
+ *
+ * @returns `sessionCookie()`でブラウザに保持させるトークン。
+ *   DBにはハッシュのみを保存するため後から取得不可。
+ */
 export async function createSession(db: DataBase, limits: SessionLimits, accountId: number): Promise<string> {
   const now = new Date();
   await db.query(DELETE_EXPIRED_SESSIONS_SQL, [
@@ -110,6 +125,9 @@ export async function createSession(db: DataBase, limits: SessionLimits, account
   return token;
 }
 
+/**
+ * `token`のセッションを削除する。ない場合は何もしない。
+ */
 export async function deleteSession(db: DataBase, token: string): Promise<void> {
   await db.query(DELETE_SESSION_BY_TOKEN_HASH_SQL, [hashToken(token)]);
 }
@@ -121,18 +139,30 @@ WHERE
       account_id = $1
   AND token_hash <> $2
 `;
+/**
+ * アカウントのセッションの内`keepToken`のもの以外を全て削除する。
+ */
 export async function deleteOtherSessions(db: DataBase, accountId: number, keepToken: string): Promise<void> {
   await db.query(DELETE_SESSION_BY_EXPIRED_ACCOUNT_SQL, [accountId, hashToken(keepToken)]);
 }
 
+/**
+ * セッションのCookieが送信されている場合は`true`を返却する。値が有効かどうかは検証しない。
+ */
 export function hasSessionCookie(req: Request): boolean {
   return readCookie(req, COOKIE_NAME) != null;
 }
 
+/**
+ * セッションのトークンをブラウザに保持させるSet-Cookieヘッダーの値を生成する。有効期間を指定しないため、ブラウザを閉じた場合は削除される。
+ */
 export function sessionCookie(token: string): string {
   return hostCookie(COOKIE_NAME, token);
 }
 
+/**
+ * セッションのCookieをブラウザから削除するSet-Cookieヘッダーの値を生成する。
+ */
 export function clearSessionCookie(): string {
   return clearHostCookie(COOKIE_NAME);
 }

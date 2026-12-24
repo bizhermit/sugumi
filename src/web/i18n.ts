@@ -21,19 +21,19 @@ function loadMessages(locale: Locale): Messages {
     if (!name.startsWith(I18N_ASSETS_DIRECTORY)) continue;
     const [fileLocale] = name.slice(I18N_ASSETS_DIRECTORY.length).split(".");
     if (fileLocale !== locale) continue;
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 値がすべて文字列であることは、scripts/build-assets.tsが検査している。
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 値が全て文字列であることを`scripts/build-assets.ts`が検査しているため。
     Object.assign(messages, JSON.parse(body.toString()) as Messages);
   }
   return messages;
 }
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SUPPORTED_LOCALESのすべての言語をキーにしている。
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `SUPPORTED_LOCALES`の全ての言語をキーにしている。
 const I18N = Object.fromEntries(
   SUPPORTED_LOCALES.map((locale) => [locale, createI18n(locale, loadMessages(locale))]),
 ) as Readonly<Record<Locale, I18n>>;
 
 /**
- * リクエストの言語を、Cookie、Accept-Languageヘッダー、既定の言語の順に決める。
+ * リクエストの言語をCookie、Accept-Languageヘッダー、既定の言語の順に決定する。
  */
 export function resolveI18n(req: Request): I18n {
   const locale =

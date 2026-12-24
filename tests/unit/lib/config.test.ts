@@ -62,7 +62,7 @@ describe("loadConfig", () => {
     });
   });
 
-  it("指定した値を優先使用", () => {
+  it("指定した値を優先して使用する", () => {
     const config = loadConfig({
       NODE_ENV: "test",
       APP_PORT: "3003",
@@ -191,7 +191,7 @@ describe("loadConfig", () => {
       return path;
     }
 
-    it("ファイルのパスワードをURLに入れる", () => {
+    it("ファイルのパスワードをURLに設定する", () => {
       const config = loadConfig({
         APP_DATABASE_URL: "postgres://app@db:5432/app?sslmode=verify-full",
         APP_DATABASE_PASSWORD_FILE: passwordFile("plain", "secret"),
@@ -199,7 +199,7 @@ describe("loadConfig", () => {
       assert.equal(config.databaseUrl, "postgres://app:secret@db:5432/app?sslmode=verify-full");
     });
 
-    it("末尾の改行を取り除く", () => {
+    it("末尾の改行を除去する", () => {
       for (const [name, content] of [
         ["lf", "secret\n"],
         ["crlf", "secret\r\n"],
@@ -212,7 +212,7 @@ describe("loadConfig", () => {
       }
     });
 
-    it("URLで意味を持つ文字をエンコードする", () => {
+    it("URLで意味がある文字をエンコードする", () => {
       const config = loadConfig({
         APP_DATABASE_URL: "postgres://app@db:5432/app",
         APP_DATABASE_PASSWORD_FILE: passwordFile("symbols", "p@s:s/w%41 ?#"),
@@ -221,7 +221,7 @@ describe("loadConfig", () => {
       assert.equal(decodeURIComponent(new URL(config.databaseUrl).password), "p@s:s/w%41 ?#");
     });
 
-    it("URLにもパスワードがあればエラー", () => {
+    it("URLにもパスワードがある場合はエラー", () => {
       assert.throws(
         () =>
           loadConfig({
@@ -236,14 +236,14 @@ describe("loadConfig", () => {
       );
     });
 
-    it("ファイルがない、または空ならエラー", () => {
+    it("ファイルがない、または空の場合はエラー", () => {
       for (const path of [join(dir, "missing"), passwordFile("empty", "\n")]) {
         assert.throws(
           () => loadConfig({ APP_DATABASE_URL: "postgres://app@db:5432/app", APP_DATABASE_PASSWORD_FILE: path }),
           (err) => {
             assert.ok(err instanceof ConfigError);
             assert.match(err.errors[0] ?? "", /^APP_DATABASE_PASSWORD_FILE: /);
-            // パスワードをエラーメッセージに出さない。
+            // パスワードをエラーメッセージに出力しない。
             assert.doesNotMatch(err.message, /secret/);
             return true;
           },

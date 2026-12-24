@@ -8,6 +8,7 @@ document.addEventListener("submit", (e) => {
   // TODO: schema validation
 });
 
+// 「戻る」でキャッシュから表示されたページは、送信したときの状態（`aria-busy`）を保持している。
 addEventListener("pageshow", (e) => {
   if (!e.persisted) return;
   for (const elem of document.querySelectorAll("._form[aria-busy]")) {

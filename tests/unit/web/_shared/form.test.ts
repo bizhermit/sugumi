@@ -15,9 +15,16 @@ function formData(entries: [string, string][]): FormData {
 describe("formToObject", () => {
   const schema = $object({ name: $string(), tags: $array($string()) });
 
-  it("_csrfを除き、arrayの項目は同じnameの値をすべて集める", () => {
+  it("`_csrf`を除外する", () => {
     const form = formData([
       ["_csrf", "token"],
+      ["name", "A"],
+    ]);
+    assert.deepEqual(formToObject(schema, form), { name: "A" });
+  });
+
+  it("arrayの項目は、同じ`name`の値を全て収集する", () => {
+    const form = formData([
       ["name", "A"],
       ["tags", "x"],
       ["tags", "y"],
@@ -25,7 +32,7 @@ describe("formToObject", () => {
     assert.deepEqual(formToObject(schema, form), { name: "A", tags: ["x", "y"] });
   });
 
-  it("arrayでない項目に同じnameが複数届いた場合、配列のまま渡す（スキーマがinvalid_typeにする）", () => {
+  it("同じ名前の項目が複数ある場合はarrayでない項目も配列のまま返却し、スキーマが`invalid_type`にする", () => {
     const form = formData([
       ["name", "A"],
       ["name", "B"],
@@ -39,7 +46,7 @@ describe("formToObject", () => {
     );
   });
 
-  it("__proto__というnameでプロトタイプを差し替えない", () => {
+  it("`__proto__`という`name`でプロトタイプを変更しない", () => {
     const values = formToObject(schema, formData([["__proto__", "x"]]));
     assert.equal(Object.getPrototypeOf(values), Object.prototype);
     assert.deepEqual(Object.keys(values), ["__proto__"]);
@@ -52,7 +59,7 @@ describe("validateForm", () => {
     age: $number({ type: "int" }),
   });
 
-  it("通れば変換後の値を返す", () => {
+  it("検証に成功した場合は変換後の値を返却する", () => {
     const result = validateForm(
       schema,
       formData([
@@ -65,7 +72,7 @@ describe("validateForm", () => {
     assert.deepEqual(result.issues, []);
   });
 
-  it("失敗した場合、スキーマのissuesと画面に戻す入力値を返す", () => {
+  it("失敗した場合はスキーマの`issues`と画面に再表示する入力値を返却する", () => {
     const result = validateForm(
       schema,
       formData([
@@ -84,7 +91,7 @@ describe("validateForm", () => {
     assert.deepEqual(result.values, { username: "abcd", age: "x" });
   });
 
-  it("項目に紐づかないエラー（objectのrefine）のpathは空", () => {
+  it("項目に属さないissue（objectの`refine`）の`path`は空", () => {
     const pair = $object(
       { password: $string({ required: true }), confirm: $string({ required: true }) },
       { refine: (v) => v.password !== v.confirm && { code: "mismatch" } },
@@ -103,13 +110,13 @@ describe("validateForm", () => {
     );
   });
 
-  it("dataを渡せば動的な制約に届く", () => {
+  it("指定した`data`を動的な制約が取得する", () => {
     const codeForm = $object({ code: $string({ required: (ctx) => ctx.data.needsCode === true }) });
     assert.equal(validateForm(codeForm, formData([])).ok, true);
     assert.equal(validateForm(codeForm, formData([]), { data: { needsCode: true } }).ok, false);
   });
 
-  it("スキーマに無い項目は、スキーマに指定がなければissueにしない", () => {
+  it("スキーマに指定がない場合は、スキーマにない項目をissueにしない", () => {
     const result = validateForm(
       schema,
       formData([
@@ -121,7 +128,7 @@ describe("validateForm", () => {
     assert.deepEqual(result.issues, []);
   });
 
-  it("onUnknownKeysを渡せば、スキーマに無い項目の名前が届く", () => {
+  it("`onUnknownKeys`を指定した場合は、スキーマにない項目の名前が通知される", () => {
     const received: (readonly string[])[] = [];
     const result = validateForm(
       schema,
@@ -157,17 +164,17 @@ describe("inputAttributes", () => {
     confirm: $boolean({ required: (ctx) => (ctx.values.role === "admin" ? { disallowFalse: true } : false) }),
   });
 
-  it("stringはtype/required/minlength/maxlength。patternはHTMLと意味が違うので出さない", () => {
+  it("stringは`type`・`required`・`minlength`・`maxlength`を出力し、`pattern`はHTMLと意味が異なるため出力しない", () => {
     assert.deepEqual(inputAttributes(schema, "email"), { type: "email", required: true, minlength: 3, maxlength: 64 });
     assert.deepEqual(inputAttributes(schema, "note"), {});
   });
 
-  it("numberはtype=numberとmin/max/step", () => {
+  it("numberは`type=number`と`min`・`max`・`step`", () => {
     assert.deepEqual(inputAttributes(schema, "count"), { type: "number", required: true, min: 0, max: 10, step: 1 });
     assert.deepEqual(inputAttributes(schema, "price"), { type: "number", step: 0.01 });
   });
 
-  it("date/datetime/timeはそれぞれのtypeと、inputのvalueの形式のmin/max", () => {
+  it("date・datetime・timeは対応する`type`と、`input`の`value`の形式の`min`・`max`", () => {
     assert.deepEqual(inputAttributes(schema, "birthday"), { type: "date", max: "2024-12-31" });
     assert.deepEqual(inputAttributes(schema, "startsAt"), {
       type: "datetime-local",
@@ -177,25 +184,25 @@ describe("inputAttributes", () => {
     assert.deepEqual(inputAttributes(schema, "opensAt"), { type: "time", min: "09:00", max: "18:00" });
   });
 
-  it("booleanはdisallowFalseのときだけrequired（チェック済みが必須）", () => {
+  it("booleanは`disallowFalse`の場合のみ`required`（チェック済みが必須）", () => {
     assert.deepEqual(inputAttributes(schema, "agree"), { required: true });
     assert.deepEqual(inputAttributes(schema, "flag"), {});
   });
 
-  it("その他のスキーマはrequiredだけ", () => {
+  it("その他のスキーマは`required`のみ", () => {
     assert.deepEqual(inputAttributes(schema, "role"), { required: true });
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 存在しない項目名を渡す確認
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 存在しない項目名を指定して検証するため。
     assert.throws(() => inputAttributes(schema, "missing" as keyof typeof schema.shape), /項目がありません/);
   });
 
-  it("今の状態を渡さなければ、動的な制約は属性にしない", () => {
+  it("今の状態を指定しない場合は、動的な制約を属性にしない", () => {
     assert.deepEqual(inputAttributes(schema, "detail"), {});
     assert.deepEqual(inputAttributes(schema, "limit"), { type: "number", required: true, max: 9, step: "any" });
     assert.deepEqual(inputAttributes(schema, "until"), { type: "date" });
     assert.deepEqual(inputAttributes(schema, "confirm"), {});
   });
 
-  it("今の状態を渡すと、動的な制約もその値で属性にする", () => {
+  it("今の状態を指定した場合は、動的な制約もその値で属性にする", () => {
     assert.deepEqual(inputAttributes(schema, "detail", { values: { role: "admin" } }), {
       required: true,
       maxlength: 10,
@@ -212,7 +219,7 @@ describe("inputAttributes", () => {
     assert.deepEqual(inputAttributes(schema, "confirm", { values: { role: "user" } }), {});
   });
 
-  it("動的な制約がundefinedを返したら、その属性は付けない", () => {
+  it("動的な制約が`undefined`を返却した場合は、その属性を設定しない", () => {
     assert.deepEqual(inputAttributes(schema, "until", { values: {} }), { type: "date" });
     assert.deepEqual(
       inputAttributes(schema, "until", { values: {}, data: { today: Temporal.PlainDate.from("2026-11-25") } }),

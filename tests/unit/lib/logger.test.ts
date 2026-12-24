@@ -51,7 +51,7 @@ describe("createLogger (json)", () => {
     );
   });
 
-  it("childのフィールドは以降のレコードに含まれ、呼び出し側のフィールドを優先する", () => {
+  it("`child`のフィールドは以降のレコードに含まれ、呼び出し側のフィールドを優先する", () => {
     const { logger, lines } = capture();
     const child = logger.child({ requestId: "r1", user: "a" });
     child.info("x", { user: "b" });
@@ -69,7 +69,7 @@ describe("createLogger (json)", () => {
     assert.equal(record.msg, "x");
   });
 
-  it("Errorオブジェクトの展開", () => {
+  it("`Error`オブジェクトの展開", () => {
     const { logger, lines } = capture();
     const cause = new TypeError("inner");
     logger.error("失敗", { err: new Error("outer", { cause }) });
@@ -85,7 +85,7 @@ describe("createLogger (json)", () => {
     assert.equal(err.cause.message, "inner");
   });
 
-  it("BigIntや循環参照があっても例外を投げない", () => {
+  it("`BigInt`や循環参照がある場合も、例外をスローしない", () => {
     const { logger, lines } = capture();
     logger.info("bigint", { n: 10n });
     const circular: Record<string, unknown> = {};
@@ -99,7 +99,7 @@ describe("createLogger (json)", () => {
 });
 
 describe("createLogger (pretty)", () => {
-  it("ログレベル・時刻・メッセージを並べる", () => {
+  it("ログレベル・時刻・メッセージを出力する", () => {
     const { logger, lines } = capture({ format: "pretty" });
     logger.warn("注意");
     assert.equal(lines.length, 1);
@@ -108,7 +108,7 @@ describe("createLogger (pretty)", () => {
     assert.equal(rest[0], undefined);
   });
 
-  it("ログレベル・時刻・メッセージ・フィールドを並べる", () => {
+  it("ログレベル・時刻・メッセージ・フィールドを出力する", () => {
     const { logger, lines } = capture({ format: "pretty" });
     logger.warn("注意", { port: 3000, name: "a b" });
     assert.equal(lines.length, 1);
@@ -118,7 +118,7 @@ describe("createLogger (pretty)", () => {
     assert.match(rest[1] ?? "", /^\s+- name: 'a b'$/);
   });
 
-  it("Errorはスタックを続く行に出す", () => {
+  it("`Error`はスタックを後続の行に出力する", () => {
     const { logger, lines } = capture({ format: "pretty" });
     logger.error("失敗", { err: new Error("boom", { cause: new Error("root") }) });
     const [head = "", ...rest] = (lines[0] ?? "").split("\n");

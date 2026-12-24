@@ -1,5 +1,5 @@
 import { asset } from "../web/assets.ts";
-import type { Layout } from "../web/html-document.tsx";
+import type { Layout } from "../web/page.ts";
 
 const rootLayout: Layout = {
   title: "WebAPP",

@@ -3,7 +3,7 @@
   "options": {
     "typeAware": true
   },
-  "plugins": ["typescript", "unicorn", "oxc", "node", "promise"],
+  "plugins": ["typescript", "unicorn", "oxc", "node", "promise", "import"],
   "jsPlugins": ["./scripts/oxlint-boundaries.ts"],
   "categories": {
     "correctness": "error",
@@ -47,10 +47,11 @@
       {
         "object": "process",
         "property": "env",
-        "message": "環境変数はloadConfigを通して参照してください"
+        "message": "環境変数の参照には、loadConfigを使用してください。"
       }
     ],
     "unicorn/no-empty-file": "off",
+    "import/first": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-argument": "error",
     "typescript/no-unsafe-assignment": "error",

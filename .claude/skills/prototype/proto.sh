@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# 試作ディレクトリ（proto/<テーマ>）を扱う。
-#   proto.sh start <テーマ>    現在のリポジトリ一式をコピーして、試作ディレクトリを作る。
+# 試作ディレクトリ（`proto/<テーマ>`）を操作する。
+#   proto.sh start <テーマ>    現在のリポジトリ一式をコピーして、試作ディレクトリを作成する。
 #   proto.sh changes <テーマ>  コピーした時点から追加・変更・削除したファイルを一覧する。
 set -euo pipefail
 
 action="${1:-}"
 theme="${2:-}"
 if [[ ! "$action" =~ ^(start|changes)$ || ! "$theme" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-  echo "使い方: proto.sh <start|changes> <テーマ（英小文字・数字・ハイフン）>" >&2
+  echo "使用方法: proto.sh <start|changes> <テーマ（英小文字・数字・ハイフン）>" >&2
   exit 1
 fi
 
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 dir="$root/proto/$theme"
 # コピーした時点のファイルとハッシュの一覧。
-# 本体は試作の間も書き換わるため、変更の有無は本体ではなくこの一覧と比べて判定する。
+# 本体は試作の間も変更されるため、変更の有無は本体ではなくこの一覧と比較して判定する。
 base="$dir/.proto-base"
 
 # 試作ディレクトリ内のファイルとハッシュを出力する。
-# node_modulesとdistは、インストールやビルドのたびに変わるため含めない。
+# `node_modules`と`dist`は、インストールやビルドの度に変更されるため除外する。
 manifest() {
   (
     cd "$dir"
@@ -30,14 +30,14 @@ manifest() {
 
 if [ "$action" = start ]; then
   if [ -e "$dir" ]; then
-    echo "すでに存在します: $dir" >&2
+    echo "既に存在します: $dir" >&2
     exit 1
   fi
   mkdir -p "$dir"
-  # .git・local・proto: 試作に使わない。protoはコピー先自身も含む。
-  # dist: ビルドで作り直す。
-  # .claude・CLAUDE.local.md: コピーすると、試作ディレクトリの分もClaudeの設定・スキル・指示として読み込まれる。
-  # node_modulesはコピーする。リンクにすると、試作でのパッケージの追加が本体のnode_modulesを書き換える。
+  # `.git`・`local`・`proto`: 試作に使用しない。`proto`はコピー先自身も含む。
+  # `dist`: ビルドで再作成する。
+  # `.claude`・`CLAUDE.local.md`: コピーした場合は試作ディレクトリの分も、Claudeの設定・スキル・指示として読み込まれる。
+  # `node_modules`: リンクにした場合は試作でパッケージを追加したときに、本体の分も変更されるためコピーする。
   tar -C "$root" --anchored \
     --exclude=./.git --exclude=./local --exclude=./proto --exclude=./dist \
     --exclude=./.claude --exclude=./CLAUDE.local.md \
@@ -51,7 +51,7 @@ if [ ! -f "$base" ]; then
   echo "試作ディレクトリがありません: $dir" >&2
   exit 1
 fi
-# sha256sumの出力は「ハッシュ（64文字）、空白2つ、./で始まるパス」。
+# `sha256sum`の出力は「ハッシュ（64文字）、空白2つ、`./`で始まるパス」の形式。
 manifest | awk '
   { hash = substr($0, 1, 64); path = substr($0, 69) }
   NR == FNR { base[path] = hash; next }

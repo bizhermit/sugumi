@@ -5,11 +5,11 @@ import { typeOf } from "./types.ts";
 
 export interface ObjectOptions<T> extends CommonOptions<T> {
   /**
-   * スキーマに無い項目（未知の項目）ごとに出すissueの重大度。どの指定でも、未知の項目は出力に含めない。
-   * - 省略: issueを出さない。内側のオブジェクトは、それぞれの指定に従う。
-   * - false: issueを出さない。内側のオブジェクトにも出させない。
+   * スキーマにない項目（未知の項目）ごとに生成するissueの重大度を指定する。どの指定でも未知の項目は出力から除外する。
+   * - 省略: issueを生成しない。子のオブジェクトは、自身の指定を使用する。
+   * - `false`: issueを生成しない。子のオブジェクトにも生成させない。
    *
-   * 外側のオブジェクトが指定していれば、この指定は使わない。
+   * 指定した値は子のオブジェクトが継承する。親から継承した値がある場合は、この指定を使用しない。
    */
   readonly unknownKey?: IssueSeverity | false;
 }
@@ -65,13 +65,12 @@ export class ObjectSchema<S extends Shape, const O extends ObjectOptions<any> = 
     const record = value as Record<string, unknown>;
     const output: Record<string, unknown> = {};
     const issues: Issue[] = [];
-    // 外側の指定を優先する。入口のスキーマが、内側で再利用しているスキーマの分まで扱いを決められるようにするため。
     const unknownKey = ctx.unknownKey ?? o.unknownKey;
     const fieldCtx = unknownKey == null ? ctx : { ...ctx, unknownKey };
 
     for (const key of Object.keys(this.shape)) {
       const fieldSchema = this.shape[key]!;
-      // プロトタイプ（constructor など）を項目の値として読まない。
+      // プロトタイプ（`constructor`等）を項目の値として取得しない。
       const has = Object.hasOwn(record, key);
       const result = fieldSchema._parse(has ? record[key] : undefined, { ...fieldCtx, path: [...ctx.path, key] });
       if (result.success) {
@@ -108,22 +107,36 @@ export class ObjectSchema<S extends Shape, const O extends ObjectOptions<any> = 
     return new ObjectSchema(shape, rest as DerivedOptions<O>);
   }
 
+  /**
+   * 項目を追加したスキーマを返却する。同じ名前の項目は、`extension`のもので置換する。
+   * このスキーマの`refine`と`default`は継承しない。
+   */
   extend<S2 extends Shape>(extension: S2): ObjectSchema<Omit<S, keyof S2> & S2, DerivedOptions<O>> {
     return this.derive({ ...this.shape, ...extension } as Omit<S, keyof S2> & S2);
   }
 
+  /**
+   * `keys`の項目のみで構成されるスキーマを返却する。このスキーマの`refine`と`default`は継承しない。
+   */
   pick<K extends keyof S>(keys: K[]): ObjectSchema<Pick<S, K>, DerivedOptions<O>> {
     const picked = {} as Pick<S, K>;
     for (const key of keys) picked[key] = this.shape[key];
     return this.derive(picked);
   }
 
+  /**
+   * `keys`の項目を除外したスキーマを返却する。このスキーマの`refine`と`default`は継承しない。
+   */
   omit<K extends keyof S>(keys: K[]): ObjectSchema<Omit<S, K>, DerivedOptions<O>> {
     const remaining = { ...this.shape };
     for (const key of keys) delete remaining[key];
     return this.derive(remaining as Omit<S, K>);
   }
 
+  /**
+   * 全ての項目で未入力を許容するスキーマを返却する。`$lazy`の項目は変更しない。
+   * 各項目の`default`とこのスキーマの`refine`・`default`は継承しない。
+   */
   partial(): ObjectSchema<PartialShape<S>, DerivedOptions<O>> {
     const shape = {} as PartialShape<S>;
     for (const key of Object.keys(this.shape) as (keyof S)[]) {
@@ -133,6 +146,9 @@ export class ObjectSchema<S extends Shape, const O extends ObjectOptions<any> = 
     return this.derive(shape);
   }
 
+  /**
+   * 入れ子の`$object`の項目も含めて、全ての項目で未入力を許容するスキーマを返却する。`$array`等の要素は変更しない。
+   */
   deepPartial(): ObjectSchema<DeepPartialShape<S>, DerivedOptions<O>> {
     const shape = {} as DeepPartialShape<S>;
     for (const key of Object.keys(this.shape) as (keyof S)[]) {
@@ -144,6 +160,12 @@ export class ObjectSchema<S extends Shape, const O extends ObjectOptions<any> = 
   }
 }
 
+/**
+ * オブジェクトのスキーマを生成する。
+ * `shape`にない項目（未知の項目）は出力から除外する。
+ *
+ * @param shape 項目名とその項目のスキーマ。
+ */
 export function $object<S extends Shape, const O extends ObjectOptions<any> = {}>(
   shape: S,
   options: O & ObjectOptions<InferShape<S>> = {} as O,

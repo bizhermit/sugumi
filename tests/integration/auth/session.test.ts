@@ -35,7 +35,9 @@ describe("session", () => {
     await db.end();
   });
 
-  /** このアカウントのセッションを全部消してから1つ作る。時刻はDBの行を直接書き換えて動かす。 */
+  /**
+   * このアカウントのセッションを全て削除してから1つ作成する。時刻はDBの行を直接更新して設定する。
+   */
   async function createSessionAt(minutesAgo: { created?: number; lastAccess?: number }): Promise<string> {
     await db.query("DELETE FROM sessions WHERE account_id = $1", [accountId]);
     const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
@@ -59,7 +61,7 @@ describe("session", () => {
     return rows;
   }
 
-  it("作ったセッションをCookieから引ける", async () => {
+  it("作成したセッションをCookieから取得可能", async () => {
     const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
     assert.match(token, /^[A-Za-z0-9_-]{43}$/);
     const session = await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token));
@@ -72,7 +74,7 @@ describe("session", () => {
     });
   });
 
-  it("Cookieが無い、または形式が違えばundefined", async () => {
+  it("Cookieがない、または形式が不正な場合は`undefined`", async () => {
     assert.equal(
       await findSession(db, TEST_SESSION_LIMITS, new Request(`http://localhost${DEFAULT_RETURN_PATH}`)),
       undefined,
@@ -81,24 +83,24 @@ describe("session", () => {
     assert.equal(await findSession(db, TEST_SESSION_LIMITS, requestWithSession("short")), undefined);
   });
 
-  it("削除したセッションは引けない", async () => {
+  it("削除したセッションは取得不可", async () => {
     const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
     await deleteSession(db, token);
     assert.equal(await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token)), undefined);
   });
 
-  it("無操作30分で期限切れになり、行も消える", async () => {
+  it("無操作30分で失効し、行も削除される", async () => {
     const token = await createSessionAt({ lastAccess: 31 });
     assert.equal(await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token)), undefined);
     assert.equal((await sessionRows()).length, 0);
   });
 
-  it("作成から12時間で期限切れになる", async () => {
+  it("作成から12時間で失効する", async () => {
     const token = await createSessionAt({ created: 12 * 60 + 1 });
     assert.equal(await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token)), undefined);
   });
 
-  it("最終アクセス時刻は1分以上経ったときだけ更新する", async () => {
+  it("最終アクセス時刻は、1分以上経過した場合のみ更新する", async () => {
     const token = await createSessionAt({ lastAccess: 2 });
     const touchedBefore = (await sessionRows())[0]?.last_access_at;
     assert.ok(touchedBefore != null);
@@ -110,7 +112,7 @@ describe("session", () => {
     assert.equal((await sessionRows())[0]?.last_access_at.getTime(), touchedAfter.getTime());
   });
 
-  it("セッションを作るとき、期限切れの行をまとめて消す", async () => {
+  it("セッションを作成するときに、失効したセッションの行を一括で削除する", async () => {
     await createSessionAt({ lastAccess: 31 });
     await createSession(db, TEST_SESSION_LIMITS, accountId);
     assert.equal((await sessionRows()).length, 1);

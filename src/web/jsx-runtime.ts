@@ -14,6 +14,10 @@ class Html {
 }
 export type { Html };
 
+/**
+ * `html`にスタイルとスクリプトを結び付けて返却する。
+ * 結び付けたものはこの`html`を含むページの`<head>`で読み込まれる。
+ */
 export function withAssets(html: Html, assets: Assets): Html {
   return new Html(html.value, [assets, ...html.assets]);
 }
@@ -106,7 +110,7 @@ function renderChildren(value: unknown, assets: Assets[]): string {
     case "boolean":
       return "";
     default:
-      throw new TypeError(`JSXに埋め込めない値です: ${typeName(value)}`);
+      throw new TypeError(`JSXに挿入できない値です: ${typeName(value)}`);
   }
 }
 
@@ -145,7 +149,7 @@ function renderAttr(name: string, value: unknown): string {
     case "bigint":
       return ` ${name}="${escapeHtml(String(value))}"`;
     case "boolean":
-      // aria-* は値のない形を true として扱わないため、true・false を文字列で出す。
+      // `aria-*`は値のない形を`true`として処理しないため、`true`・`false`を文字列で出力する。
       if (name.startsWith("aria-")) {
         return ` ${name}="${value}"`;
       }
@@ -155,9 +159,28 @@ function renderAttr(name: string, value: unknown): string {
   }
 }
 
+/**
+ * `tsc`がJSXをこの関数の呼び出しに変換する。
+ * - 子
+ *   - 文字列: エスケープする。
+ *   - 数値: 文字列にする。
+ *   - JSXが生成した値（`Html`）: そのまま出力する。
+ *   - `null`・`undefined`・真偽値: 出力しない。
+ *   - 配列: 連結する。
+ *   - それ以外（オブジェクト等）: `TypeError`をスローする。
+ * - 属性
+ *   - 文字列: エスケープする。
+ *   - 数値: 文字列にする。
+ *   - `null`・`undefined`・`false`: 出力しない。
+ *   - `true`: 名前のみを出力する。
+ *   - `aria-*`の`true`・`false`: 文字列で出力する。
+ *   - `className`: 配列を空白で連結して、`class`として出力する。
+ *   - それ以外の値（オブジェクト等）: `TypeError`をスローする。
+ *   - 属性名に使用不可の文字を含む名前: `TypeError`をスローする。
+ */
 export function jsx(type: string | Component, props: Props): Html {
   const assets: Assets[] = [];
-  // コンポーネントが文字列を返しても、HTML としては扱わずにエスケープする。
+  // コンポーネントが文字列を返却した場合も、HTMLとしては処理せずにエスケープする。
   if (typeof type === "function") {
     return new Html(renderChildren(type(props), assets), assets);
   }
@@ -173,9 +196,14 @@ export function jsx(type: string | Component, props: Props): Html {
   return new Html(`${open}>${renderChildren(props.children, assets)}</${type}>`, assets);
 }
 
-// 子が複数のときにtscが呼ぶ。この実装では区別しない。
+/**
+ * 子が複数の場合に`tsc`が呼び出す。この実装では区別しない。
+ */
 export const jsxs = jsx;
 
+/**
+ * `tsc`が`<>…</>`をこの関数の呼び出しに変換する。子のみを出力する。
+ */
 export function Fragment(props: Props): Html {
   const assets: Assets[] = [];
   return new Html(renderChildren(props.children, assets), assets);

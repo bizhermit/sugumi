@@ -23,6 +23,9 @@ export type Translate<K extends I18nKey = I18nKey> = <Key extends K>(
 ) => string;
 export type TranslateDynamic = (key: string, params?: MessageParams) => string;
 
+/**
+ * `t`と`$t`は同じ関数。`t`はキーと挿入する値の名前を型で検査する。`$t`は実行時に決定されるキーを許容する。
+ */
 export type I18n<K extends I18nKey = I18nKey> = {
   readonly locale: Locale;
   readonly t: Translate<K>;
@@ -30,7 +33,7 @@ export type I18n<K extends I18nKey = I18nKey> = {
 };
 
 /**
- * 追加の言語リソース（<言語>.<addon>.json）の文言を、引くときのキー（<addon>.<ファイル中のキー>）に直す。
+ * 追加の言語リソース（`<言語>.<addon>.json`）の文言のキーの前に`<addon>.`を付与する。
  */
 export function withAddonPrefix(addon: string, messages: Messages): Messages {
   return Object.fromEntries(Object.entries(messages).map(([key, text]) => [`${addon}.${key}`, text]));
@@ -39,24 +42,28 @@ export function withAddonPrefix(addon: string, messages: Messages): Messages {
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
 
 /**
- * @returns text 中の {{名前}} の名前。同じ名前が複数あれば、その数だけ含む。
+ * @returns `text`中の`{{名前}}`の名前。
+ *   同じ名前が複数ある場合はその数の分を含む。
  */
 export function placeholderNames(text: string): string[] {
   return [...text.matchAll(PLACEHOLDER)].map(([, name = ""]) => name);
 }
 
 /**
- * @param messages locale の文言。
+ * 文言を取得する関数（`t`・`$t`）を生成する。
+ * 文言中の`{{名前}}`は、`params`の同じ名前の値に置換する。文言がないキーはキーをそのまま返却する。値がない`{{名前}}`はそのまま保持する。
+ *
+ * @param messages `locale`の文言。
  */
 export function createI18n(locale: Locale, messages: Messages): I18n {
   const translateDynamic: TranslateDynamic = (key, params) => {
-    // プロトタイプ鎖の値を文言として読まない。
+    // プロトタイプ鎖の値を文言として取得しない。
     const text = Object.hasOwn(messages, key) ? messages[key] : undefined;
     if (text == null) return key;
     if (params == null) return text;
     return text.replace(PLACEHOLDER, (placeholder, name: string) => {
       const value = Object.hasOwn(params, name) ? params[name] : undefined;
-      // oxlint-disable-next-line typescript/no-base-to-string -- 値には、数値や日時など文字列に直せるものを渡す。
+      // oxlint-disable-next-line typescript/no-base-to-string -- 値には文字列に変換可能なもの（数値や日時等）を指定する。
       return value == null ? placeholder : String(value);
     });
   };
@@ -64,23 +71,26 @@ export function createI18n(locale: Locale, messages: Messages): I18n {
 }
 
 /**
- * 言語タグ（"en-US" など）を対応している言語に直す。
- * 地域などの違いは無視し、言語の部分だけで決める。
+ * 言語タグ（`en-US`等）を対応している言語に変換する。
+ * 地域等の差異は無視して、言語の部分のみで決定する。
  *
- * @returns 対応していない言語なら undefined。
+ * @returns 対応している言語。
+ *   対応していない言語の場合は`undefined`。
  */
 export function toLocale(tag: string): Locale | undefined {
   const language = tag.trim().toLowerCase().split("-")[0];
   return SUPPORTED_LOCALES.find((locale) => locale === language);
 }
 
-// 言語指定の最大件数。
+// ヘッダーは送信側が自由に記述可能なため、先頭からこの件数までのみ解釈する。
 const MAX_LANGUAGE_RANGES = 10;
 
 /**
- * Accept-Language ヘッダーの値から対応言語を返す。
+ * Accept-Languageヘッダーの値から優先度（`q`）が最も高い対応言語を返却する。
+ * 優先度が同じ場合は、先に記述されたものを選択する。`q=0`のものは選択しない。
  *
- * @returns 対応している言語が含まれていなければ undefined。
+ * @returns 優先度が最も高い対応言語。
+ *   対応している言語が含まれていない場合は`undefined`。
  */
 export function localeFromAcceptLanguage(header: string): Locale | undefined {
   const ranges = header.split(",", MAX_LANGUAGE_RANGES).map((range) => {

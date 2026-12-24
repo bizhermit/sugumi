@@ -7,7 +7,7 @@ import { createDb } from "./lib/db.ts";
 import { setAppTimeZone } from "./lib/_shared/date.ts";
 import { createServerStopper, exitOnSignal } from "./web/shutdown.ts";
 
-// docker stopがSIGKILLを送るまでの猶予（既定10秒）より短くし、こちらの判断で終了コードを残す。
+// `docker stop`が`SIGKILL`を送信するまでの猶予（既定10秒）より短くして、こちらの判断で終了コードを決定する。
 const SHUTDOWN_TIMEOUT_MS = 8_000;
 
 function loadConfigOrExit() {

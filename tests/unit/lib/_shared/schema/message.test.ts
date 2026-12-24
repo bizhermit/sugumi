@@ -15,7 +15,7 @@ const { $t: t } = createI18n("ja", {
 });
 
 describe("formatIssue", () => {
-  it("issueは文言ではなくkey/paramsを持ち、文言はtで引く", () => {
+  it("issueが保持する`key`・`params`から`t`で文言を取得する", () => {
     const result = $string({ required: true, minLength: 3 }).safeParse("ab");
     assert.ok(!result.success);
     const issue = result.error.issues[0]!;
@@ -25,26 +25,26 @@ describe("formatIssue", () => {
     assert.equal(formatIssue(issue, t), "値は3文字以上で入力してください");
   });
 
-  it("labelが無ければ主語はschema.labelの文言", () => {
+  it("`label`がない場合は、`schema.label`の文言を主語にする", () => {
     const result = $string({ required: true }).safeParse(undefined);
     assert.ok(!result.success);
     assert.equal(formatIssue(result.error.issues[0]!, t), "値を入力してください");
   });
 
-  it("labelは文言のキーとして引く", () => {
+  it("`label`をキーとして文言を取得する", () => {
     const result = $string({ required: true, label: "fields.email" }).safeParse(undefined);
     assert.ok(!result.success);
     assert.deepEqual(result.error.issues[0]!.params, { label: "fields.email" });
     assert.equal(formatIssue(result.error.issues[0]!, t), "メールアドレスを入力してください");
   });
 
-  it("文言にないlabelはそのまま主語にする", () => {
+  it("文言にない`label`はそのまま主語にする", () => {
     const result = $string({ required: true, label: "氏名" }).safeParse(undefined);
     assert.ok(!result.success);
     assert.equal(formatIssue(result.error.issues[0]!, t), "氏名を入力してください");
   });
 
-  it("親のlabelは子のissueに付かない", () => {
+  it("親の`label`は子のissueに付与されない", () => {
     const user = $object(
       { email: $string({ required: true, label: "fields.email" }) },
       { required: true, label: "fields.user" },
@@ -59,7 +59,7 @@ describe("formatIssue", () => {
 });
 
 describe("SchemaError", () => {
-  it("messageはissuesのJSONで、issuesに戻せる", () => {
+  it("`message`は`issues`のJSONで、`issues`に復元可能", () => {
     const schema = $object({
       email: $string({ required: true, minLength: 3 }),
       age: $number({ required: true }),

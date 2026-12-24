@@ -13,32 +13,32 @@ import {
 } from "../../../../../src/lib/_shared/schema/primitives.ts";
 
 describe("string", () => {
-  it("指定しなければ任意。undefinedもnullも通る", () => {
+  it("指定しない場合は、任意で`undefined`も`null`も許容する", () => {
     assert.equal($string().parse(undefined), undefined);
     assert.equal($string().parse(null), null);
   });
 
-  it("文字列を受け付ける", () => {
+  it("文字列を許容する", () => {
     assert.equal($string({ required: true }).parse("hello"), "hello");
   });
 
-  it("文字列にできない値は拒否する", () => {
+  it("文字列に変換不可の値は拒否する", () => {
     assert.throws(() => $string({ required: true }).parse({}), /string\.invalid_type/);
   });
 
-  it("requiredでundefinedもnullも拒否する", () => {
+  it("`required`で`undefined`も`null`も拒否する", () => {
     assert.throws(() => $string({ required: true }).parse(undefined), /\.required/);
     assert.throws(() => $string({ required: true }).parse(null), /\.required/);
   });
 
-  it("minLength/maxLength", () => {
+  it("`minLength`・`maxLength`", () => {
     const schema = $string({ minLength: 3, maxLength: 5 });
     assert.equal(schema.safeParse("ab").success, false);
     assert.equal(schema.safeParse("abcdef").success, false);
     assert.equal(schema.safeParse("abc").success, true);
   });
 
-  it("type: email/tel/urlで形式を確認し、issueのcodeはtypeの値になる", () => {
+  it("`type`（`email`・`tel`・`url`）に応じた形式を検証し、issueの`code`に`type`の値を設定する", () => {
     const cases: [StringType, string[], string[]][] = [
       ["email", ["a@b.com", "first.last+tag@example.co.jp"], ["not-an-email", "a@b", "a @b.com"]],
       ["tel", ["03-1234-5678", "+81 3 1234 5678", "(03) 1234-5678", "09012345678"], ["abc", "-", "03-1234-5678x"]],
@@ -59,38 +59,38 @@ describe("string", () => {
     }
   });
 
-  it("patternにg/yフラグは使用不可（lastIndexで結果が変わるため）", () => {
-    assert.throws(() => $string({ pattern: /^a+$/g }), /g\/yフラグ/);
-    assert.throws(() => $string({ pattern: /^a+$/y }), /g\/yフラグ/);
+  it("`lastIndex`によって検証の成否が異なるため、`pattern`に`g`・`y`フラグは使用不可", () => {
+    assert.throws(() => $string({ pattern: /^a+$/g }), /g・yフラグ/);
+    assert.throws(() => $string({ pattern: /^a+$/y }), /g・yフラグ/);
   });
 
-  it("telは全角を半角に変換して検証し、変換後の値を返す", () => {
+  it("`tel`は全角を半角に変換して検証し、変換後の値を返却する", () => {
     assert.equal($string({ type: "tel" }).parse("０３−１２３４−５６７８"), "03-1234-5678");
   });
 
-  it("typeとpatternは両方効く", () => {
+  it("`type`と`pattern`は両方適用される", () => {
     const corporate = $string({ type: "email", pattern: /@example\.com$/ });
     assert.equal(corporate.safeParse("a@example.com").success, true);
     assert.equal(corporate.safeParse("a@other.com").success, false);
   });
 
-  it("サロゲートペアは1文字に数える", () => {
+  it("サロゲートペアは1文字とカウントする", () => {
     assert.equal($string({ length: 2 }).safeParse("😀😀").success, true);
     assert.equal($string({ length: 4 }).safeParse("😀😀").success, false);
   });
 
-  it("結合文字は1文字に数える", () => {
+  it("結合文字は1文字とカウントする", () => {
     const combining = "é";
     assert.equal($string({ length: 1 }).safeParse(combining).success, true);
     assert.equal($string({ minLength: 2 }).safeParse(combining).success, false);
   });
 
-  it("前後の空白は取り除く。trim: falseなら残す", () => {
+  it("前後の空白は除去し、`trim: false`の場合は保持する", () => {
     assert.equal($string().parse("  a  "), "a");
     assert.equal($string({ trim: false }).parse("  a  "), "  a  ");
   });
 
-  it("空文字は値が無い（null）として扱い、requiredならrequiredのissueになる", () => {
+  it("空文字は値がない（`null`）として処理し、`required`の場合は`required`のissueを返却する", () => {
     assert.equal($string().parse(""), null);
     assert.equal($string().parse("   "), null);
     assert.equal($string({ trim: false }).parse("   "), null);
@@ -99,19 +99,19 @@ describe("string", () => {
     assert.equal(result.error.issues[0]?.code, "required");
   });
 
-  it("strictでも空文字はnullにし、前後の空白も取り除く", () => {
+  it("`strict`の場合も空文字は`null`にし、前後の空白も除去する", () => {
     assert.equal($string({ strict: true }).parse(""), null);
     assert.throws(() => $string({ required: true, strict: true }).parse(""), /\.required/);
     assert.equal($string({ strict: true }).parse("  a  "), "a");
   });
 
-  it("allowEmptyなら空文字を値として受け付ける", () => {
+  it("`allowEmpty`の場合は、空文字を値として許容する", () => {
     assert.equal($string({ required: true, allowEmpty: true }).parse(""), "");
     assert.equal($string({ required: true, allowEmpty: true }).parse("  "), "");
     assert.equal($string({ required: true, allowEmpty: true, trim: false }).parse("  "), "  ");
   });
 
-  it("number/booleanは文字列にする。strictなら拒否する", () => {
+  it("number・booleanは文字列にし、`strict`の場合は拒否する", () => {
     assert.equal($string().parse(42), "42");
     assert.equal($string().parse(true), "true");
     assert.equal($string({ minLength: 3 }).safeParse(42).success, false);
@@ -120,17 +120,17 @@ describe("string", () => {
 });
 
 describe("number", () => {
-  it("数値を受け付ける", () => {
+  it("数値を許容する", () => {
     assert.equal($number().parse(3.14), 3.14);
   });
 
-  it("NaN/Infinity/数値にできない文字列は拒否する", () => {
+  it("`NaN`・`Infinity`・数値に変換不可の文字列は拒否する", () => {
     assert.throws(() => $number({ required: true }).parse(Number.NaN), /number\.invalid_type/);
     assert.throws(() => $number({ required: true }).parse(Number.POSITIVE_INFINITY), /number\.invalid_type/);
     assert.throws(() => $number({ required: true }).parse("not-a-number"), /number\.invalid_type/);
   });
 
-  it("type: int / min / max / sign", () => {
+  it('`type: "int"`・`min`・`max`・`sign`', () => {
     assert.equal($number({ type: "int" }).safeParse(1.5).success, false);
     assert.equal($number({ min: 0, max: 10 }).safeParse(11).success, false);
     assert.equal($number({ sign: "positive" }).safeParse(-1).success, false);
@@ -151,7 +151,7 @@ describe("number", () => {
     assert.equal($number().parse("ー1"), -1);
   });
 
-  it("10進の数字の文字列だけを数値にする", () => {
+  it("10進の数字の文字列のみを数値にする", () => {
     assert.equal($number().parse("1"), 1);
     assert.equal($number().parse(" -1.5 "), -1.5);
     assert.equal($number({ type: "int" }).safeParse("1.5").success, false);
@@ -160,25 +160,25 @@ describe("number", () => {
     }
   });
 
-  it("空文字は値が無い（null）として扱う。defaultはundefinedにしか効かない", () => {
+  it("空文字は値がない（`null`）として処理し、`default`は`undefined`にのみ適用される", () => {
     assert.equal($number().parse(""), null);
     assert.equal($number().parse("  "), null);
     assert.equal($number({ default: 10 }).parse(""), null);
     assert.throws(() => $number({ required: true }).parse(""), /\.required/);
   });
 
-  it("strictなら文字列を拒否する", () => {
+  it("`strict`の場合は文字列を拒否する", () => {
     assert.equal($number({ strict: true }).safeParse("1").success, false);
   });
 });
 
 describe("boolean", () => {
-  it("真偽値を受け付ける", () => {
+  it("真偽値を許容する", () => {
     assert.equal($boolean({ required: true }).parse(true), true);
     assert.throws(() => $boolean({ required: true }).parse("yes"));
   });
 
-  it("true/false/on/offの文字列を真偽値にする（大文字小文字を問わない）", () => {
+  it("大文字小文字を問わず、`true`・`false`・`on`・`off`の文字列を真偽値に変換する", () => {
     assert.equal($boolean().parse("true"), true);
     assert.equal($boolean().parse("FALSE"), false);
     assert.equal($boolean().parse("On"), true);
@@ -186,16 +186,16 @@ describe("boolean", () => {
     assert.throws(() => $boolean({ required: true }).parse("1"));
   });
 
-  it("空文字は値が無い（null）として扱う", () => {
+  it("空文字は値がない（`null`）として処理する", () => {
     assert.equal($boolean().parse(""), null);
     assert.throws(() => $boolean({ required: true }).parse(""), /\.required/);
   });
 
-  it("チェックボックスを外すとプロパティが存在しないため、default: falseで補う", () => {
+  it("`default: false`は、`undefined`を`false`に変換する（未チェックのチェックボックス）", () => {
     assert.equal($boolean({ required: true, default: false }).parse(undefined), false);
   });
 
-  it("required: { disallowFalse: true }はfalseも拒否する（同意のチェックボックス）", () => {
+  it("`required: { disallowFalse: true }`は`false`も拒否する（同意のチェックボックス）", () => {
     const agreed = $boolean({ required: { disallowFalse: true } });
     assert.equal(agreed.parse("on"), true);
     for (const input of [false, "off", undefined, ""]) {
@@ -205,19 +205,19 @@ describe("boolean", () => {
     }
   });
 
-  it("strictなら文字列を拒否する", () => {
+  it("`strict`の場合は文字列を拒否する", () => {
     assert.equal($boolean({ strict: true }).safeParse("true").success, false);
   });
 });
 
 describe("date", () => {
-  it("YYYY-MM-DDの文字列をPlainDateにする", () => {
+  it("`YYYY-MM-DD`の文字列を`PlainDate`にする", () => {
     assert.equal($date().parse("2024-01-15")?.toString(), "2024-01-15");
     const d = Temporal.PlainDate.from("2024-01-15");
     assert.equal($date({ required: true }).parse(d), d);
   });
 
-  it("存在しない日付と、日付だけでない形式は拒否する", () => {
+  it("存在しない日付と日付のみでない形式は拒否する", () => {
     for (const text of ["2024-02-30", "2024-13-01", "2024-01-15T09:30", "2024/01/15", "Jan 15 2024", "20240115"]) {
       assert.equal($date().safeParse(text).success, false, text);
     }
@@ -225,12 +225,12 @@ describe("date", () => {
     assert.equal($date().safeParse("1900-02-29").success, false);
   });
 
-  it("空文字は値が無い（null）として扱う", () => {
+  it("空文字は値がない（`null`）として処理する", () => {
     assert.equal($date().parse(""), null);
     assert.throws(() => $date({ required: true }).parse(""), /\.required/);
   });
 
-  it("min/maxは暦の日付で比較する", () => {
+  it("`min`・`max`は暦の日付で比較する", () => {
     const schema = $date({ min: Temporal.PlainDate.from("2024-01-01"), max: Temporal.PlainDate.from("2024-12-31") });
     assert.equal(schema.safeParse("2023-12-31").success, false);
     assert.equal(schema.safeParse("2024-01-01").success, true);
@@ -238,13 +238,13 @@ describe("date", () => {
     assert.equal(schema.safeParse("2025-01-01").success, false);
   });
 
-  it("strictなら文字列を拒否する", () => {
+  it("`strict`の場合は文字列を拒否する", () => {
     assert.equal($date({ strict: true }).safeParse("2024-01-15").success, false);
   });
 });
 
 describe("datetime", () => {
-  it("タイムゾーン無しの文字列はアプリのタイムゾーン（既定はAsia/Tokyo）の日時にする", () => {
+  it("タイムゾーンなしの文字列は、アプリのタイムゾーン（既定は`Asia/Tokyo`）の日時にする", () => {
     const parsed = $datetime().parse("2024-01-15T09:30");
     assert.equal(parsed?.toString(), "2024-01-15T09:30:00+09:00[Asia/Tokyo]");
     assert.equal(
@@ -253,24 +253,24 @@ describe("datetime", () => {
     );
   });
 
-  it("Zやオフセット付きの文字列はその時刻として扱い、アプリのタイムゾーンに変換する", () => {
+  it("`Z`やオフセット付きの文字列はその時刻として処理し、アプリのタイムゾーンに変換する", () => {
     assert.equal($datetime().parse("2024-01-15T00:00:00Z")?.toString(), "2024-01-15T09:00:00+09:00[Asia/Tokyo]");
     assert.equal($datetime().parse("2024-01-15T09:00:00+09:00")?.epochMilliseconds, Date.parse("2024-01-15T00:00:00Z"));
   });
 
-  it("DBのtimestamptz（Date）とInstantも受け付ける", () => {
+  it("DBの`timestamptz`（`Date`）と`Instant`も許容する", () => {
     const date = new Date("2024-01-15T00:00:00Z");
     assert.equal($datetime().parse(date)?.toString(), "2024-01-15T09:00:00+09:00[Asia/Tokyo]");
     assert.equal($datetime().parse(Temporal.Instant.from("2024-01-15T00:00:00Z"))?.hour, 9);
   });
 
-  it("存在しない日時と、日付だけの形式は拒否する", () => {
+  it("存在しない日時と日付のみの形式は拒否する", () => {
     for (const text of ["2024-02-30T00:00", "2024-01-15T24:00", "2024-01-15", "2024/01/15 09:30"]) {
       assert.equal($datetime().safeParse(text).success, false, text);
     }
   });
 
-  it("min/max", () => {
+  it("`min`・`max`", () => {
     const schema = $datetime({ min: Temporal.ZonedDateTime.from("2024-01-15T09:00[Asia/Tokyo]") });
     assert.equal(schema.safeParse("2024-01-15T08:59").success, false);
     assert.equal(schema.safeParse("2024-01-15T09:00").success, true);
@@ -279,7 +279,7 @@ describe("datetime", () => {
     assert.deepEqual(result.error.issues[0]?.params, { min: "2024-01-15T09:00:00" });
   });
 
-  it("min/maxで別のタイムゾーンが指定されていた場合でも、メッセージはスキーマのタイムゾーンを出力する", () => {
+  it("`min`・`max`で別のタイムゾーンが指定されていた場合も、メッセージはスキーマのタイムゾーンを出力する", () => {
     const schema = $datetime({ min: Temporal.ZonedDateTime.from("2024-01-15T00:00[UTC]") });
     assert.equal(schema.safeParse("2024-01-15T08:59").success, false);
     assert.equal(schema.safeParse("2024-01-15T09:00").success, true);
@@ -288,7 +288,7 @@ describe("datetime", () => {
     assert.deepEqual(result.error.issues[0]?.params, { min: "2024-01-15T09:00:00" });
   });
 
-  it("timeZoneに存在しないIDを指定すると、スキーマを作る時点でRangeErrorになる", () => {
+  it("`timeZone`に存在しないIDを指定した場合は、スキーマを生成する時点で`RangeError`をスローする", () => {
     assert.throws(() => $datetime({ timeZone: "Tokyo" }), RangeError);
   });
 
@@ -298,7 +298,7 @@ describe("datetime", () => {
 });
 
 describe("time", () => {
-  it("HH:mm[:ss]の文字列をPlainTimeにする", () => {
+  it("`HH:mm[:ss]`の文字列を`PlainTime`にする", () => {
     assert.equal($time().parse("09:30")?.toString(), "09:30:00");
     assert.equal($time().parse("09:30:15")?.second, 15);
   });
@@ -309,21 +309,21 @@ describe("time", () => {
     }
   });
 
-  it("min/max", () => {
+  it("`min`・`max`", () => {
     const schema = $time({ min: Temporal.PlainTime.from("09:00"), max: Temporal.PlainTime.from("18:00") });
     assert.equal(schema.safeParse("08:59").success, false);
     assert.equal(schema.safeParse("18:00").success, true);
     assert.equal(schema.safeParse("18:01").success, false);
   });
 
-  it("min/maxの文言は秒を落とさない", () => {
+  it("`min`・`max`の文言は秒を省略しない", () => {
     const result = $time({ min: Temporal.PlainTime.from("09:30:30") }).safeParse("09:30:10");
     assert.ok(!result.success);
     assert.deepEqual(result.error.issues[0]?.params, { min: "09:30:30" });
   });
 });
 
-describe("literal / enum", () => {
+describe("`literal`・`enum`", () => {
   it("literal", () => {
     assert.equal($literal("admin", { required: true }).parse("admin"), "admin");
     assert.throws(() => $literal("admin", { required: true }).parse("user"));
@@ -335,7 +335,7 @@ describe("literal / enum", () => {
     assert.throws(() => role.parse("root"));
   });
 
-  it('空文字は値が無い（null）として扱う。選択肢に""があれば値として受け付ける', () => {
+  it('空文字は値がない（`null`）として処理し、選択肢に`""`がある場合は値として許容する', () => {
     assert.equal($literal("admin").parse(""), null);
     assert.equal($enum(["admin", "user"]).parse(""), null);
     assert.throws(() => $enum(["admin", "user"], { required: true }).parse(""), /\.required/);
@@ -344,26 +344,26 @@ describe("literal / enum", () => {
 });
 
 describe("共通オプション", () => {
-  it("required: { nullable: true }はnullだけを通す。空文字もnullになるので通る", () => {
+  it("`required: { nullable: true }`は`null`のみを許容し、空文字も`null`に変換されるため許容する", () => {
     const schema = $string({ required: { nullable: true } });
     assert.equal(schema.parse(null), null);
     assert.equal(schema.parse(""), null);
     assert.throws(() => schema.parse(undefined), /\.required/);
   });
 
-  it("defaultはundefinedのときだけ適用する", () => {
+  it("`default`は`undefined`の場合のみ適用する", () => {
     const schema = $number({ default: 10 });
     assert.equal(schema.parse(undefined), 10);
     assert.equal(schema.parse(5), 5);
   });
 
-  it("refineで独自の検証を足せる", () => {
+  it("`refine`で独自の検証を追加可能", () => {
     const even = $number({ required: true, refine: (n) => n % 2 !== 0 && { code: "even" } });
     assert.equal(even.safeParse(3).success, false);
     assert.equal(even.parse(4), 4);
   });
 
-  it("refineは複数のissueを返せる", () => {
+  it("`refine`は複数のissueを返却可能", () => {
     const schema = $number({
       required: true,
       refine: (n) => {
@@ -382,7 +382,7 @@ describe("共通オプション", () => {
     assert.ok(result.error.issues.every((i) => i.type === "error"));
   });
 
-  it("refineのissueのtypeをwarning/infoにすると、失敗させずに結果に添えられる", () => {
+  it("`refine`のissueの`type`を`warning`・`info`にした場合は、失敗させずに成功結果に付与可能", () => {
     const schema = $number({
       required: true,
       refine: (n) => (n > 100 ? { code: "large", type: "warning" as const } : undefined),

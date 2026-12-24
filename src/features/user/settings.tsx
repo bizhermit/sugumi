@@ -1,4 +1,4 @@
-import { page } from "../../web/html-document.tsx";
+import { page } from "../../web/page.ts";
 import { i18nSlot } from "../../web/i18n.ts";
 import type { Endpoint } from "../../web/routes.ts";
 

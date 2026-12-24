@@ -14,20 +14,20 @@ function fakeDb(failingQueries: readonly string[]) {
       released.push(err);
     },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `transaction`が使用する`connect`のみがある偽物であるため。
   const db = { connect: () => Promise.resolve(client) } as unknown as DataBase;
   return { db, queries, released };
 }
 
 describe("transaction", () => {
-  it("成功したらCOMMITして接続をプールに戻す", async () => {
+  it("成功した場合は`COMMIT`し、接続をプールに返却する", async () => {
     const { db, queries, released } = fakeDb([]);
     assert.equal(await transaction(db, () => Promise.resolve(1)), 1);
     assert.deepEqual(queries, ["BEGIN", "COMMIT"]);
     assert.deepEqual(released, [undefined]);
   });
 
-  it("失敗したらROLLBACKして元の例外を投げ、接続をプールに戻す", async () => {
+  it("失敗した場合は`ROLLBACK`して元の例外をスローし、接続をプールに返却する", async () => {
     const { db, queries, released } = fakeDb([]);
     const original = new Error("original");
     await assert.rejects(
@@ -38,7 +38,7 @@ describe("transaction", () => {
     assert.deepEqual(released, [undefined]);
   });
 
-  it("ROLLBACKにも失敗したら元の例外を投げ、接続を捨てる", async () => {
+  it("`ROLLBACK`にも失敗した場合は、接続を破棄して元の例外をスローする", async () => {
     const { db, released } = fakeDb(["ROLLBACK"]);
     const original = new Error("original");
     await assert.rejects(

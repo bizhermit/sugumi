@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { parseRequestUrl } from "../../../src/web/request-url.ts";
 
 describe("parseRequestUrl", () => {
-  it("`/`で始まるパスとクエリは、pathnameとsearchに分けて返す", () => {
+  it("`/`で始まるパスとクエリは、`pathname`と`search`に分割して返却する", () => {
     const cases = [
       { target: "/", pathname: "/", search: "" },
       { target: "/login", pathname: "/login", search: "" },
@@ -22,37 +22,37 @@ describe("parseRequestUrl", () => {
     }
   });
 
-  it("`.`と`..`は取り除いて返す", () => {
+  it("`.`と`..`は除去して返却する", () => {
     assert.equal(parseRequestUrl("/a/../b")?.pathname, "/b");
     assert.equal(parseRequestUrl("/%2e%2e/b")?.pathname, "/b");
     assert.equal(parseRequestUrl("/login/.")?.pathname, "/login/");
   });
 
-  it("`/`で始まらない場合は、undefinedを返す", () => {
+  it("`/`で始まらない場合は`undefined`を返却する", () => {
     for (const target of ["", "*", "login", "?x=1", "\\\\host", "http://host/path", "https://host:8443/path?x=1"]) {
       assert.equal(parseRequestUrl(target), undefined, target);
     }
   });
 
-  it("`//`で始まる場合は、undefinedを返す", () => {
+  it("`//`で始まる場合は`undefined`を返却する", () => {
     for (const target of ["//", "///", "//host", "//host/path", "//localhost/login", "//?x=1"]) {
       assert.equal(parseRequestUrl(target), undefined, target);
     }
   });
 
-  it("パスに`\\`を含む場合は、undefinedを返す", () => {
+  it("パスに`\\`を含む場合は`undefined`を返却する", () => {
     for (const target of ["/\\host", "/\\\\host/path", "/a\\b", "/a/b\\", "/a\\b?c=1"]) {
       assert.equal(parseRequestUrl(target), undefined, target);
     }
   });
 
-  it("`#`を含む場合は、undefinedを返す", () => {
+  it("`#`を含む場合は`undefined`を返却する", () => {
     for (const target of ["/a#b", "/#", "/a?b#c", "/a?b=1#"]) {
       assert.equal(parseRequestUrl(target), undefined, target);
     }
   });
 
-  it("表示できるASCII以外の文字を含む場合は、undefinedを返す", () => {
+  it("表示可能なASCII以外の文字を含む場合は、`undefined`を返却する", () => {
     for (const target of [
       "/\t/host/path",
       "/\n/host/path",
@@ -67,7 +67,7 @@ describe("parseRequestUrl", () => {
     }
   });
 
-  it("解析できないURLでも例外を投げない", () => {
+  it("解析不可のURLの場合も例外をスローしない", () => {
     assert.equal(parseRequestUrl("http://["), undefined);
   });
 });

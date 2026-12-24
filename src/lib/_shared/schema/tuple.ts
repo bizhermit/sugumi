@@ -62,6 +62,9 @@ export class TupleSchema<T extends Elements, const O extends CommonOptions<any> 
   }
 }
 
+/**
+ * 要素の数と位置ごとのスキーマが決定されている配列のスキーマを生成する。
+ */
 export function $tuple<T extends Elements, const O extends CommonOptions<any> = {}>(
   elements: T,
   options: O & CommonOptions<TupleOutput<T>> = {} as O,

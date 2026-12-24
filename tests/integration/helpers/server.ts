@@ -13,7 +13,7 @@ export type TestServer = {
 };
 
 /**
- * アプリを空いているポートで起動する。
+ * アプリを未使用のポートで起動する。
  */
 export async function startTestServer(
   db: DataBase,

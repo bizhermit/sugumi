@@ -1,9 +1,8 @@
-import { dirname, resolve, sep } from "node:path";
-
-/**
- * oxlint用プラグイン
- * ファイルの置き場所（_client/・_shared/・それ以外）ごとに、import してよいファイルを制限する。
+/*
+ * oxlintのプラグインとしてファイルの配置場所（`_client/`・`_shared/`・それ以外）ごとに`import`してよいファイルを制限する。
  */
+
+import { dirname, resolve, sep } from "node:path";
 
 type Zone = "client" | "shared" | "server";
 
@@ -43,8 +42,8 @@ const imports = {
   meta: {
     type: "problem",
     messages: {
-      zone: "{{from}}のコードから{{to}}のコード（{{source}}）はimportできません。",
-      package: "{{from}}のコードからパッケージ（{{source}}）はimportできません。",
+      zone: "{{from}}のコードから{{to}}のコード（{{source}}）は、importできません。",
+      package: "{{from}}のコードからパッケージ（{{source}}）は、importできません。",
     },
     schema: [],
   },
@@ -52,12 +51,12 @@ const imports = {
     const from = zoneOf(context.filename);
 
     function check({ source }: NodeWithSource): void {
-      // 文字列でない指定（変数を渡す動的 import など）は、行き先が分からないので対象にしない。
+      // 文字列でない指定（変数を指定する動的`import`等）は、行き先が不明であるため対象にしない。
       if (source == null || typeof source.value !== "string") return;
 
       const value = source.value;
       if (!value.startsWith(".")) {
-        // node: を含むパッケージはブラウザで動く保証がなく、サーバー専用のコードを持ち込む経路にもなる。
+        // ブラウザで実行してよいコードかどうかが不明であるため。
         if (from !== "server") {
           context.report({ node: source, messageId: "package", data: { from: ZONE_LABELS[from], source: value } });
         }

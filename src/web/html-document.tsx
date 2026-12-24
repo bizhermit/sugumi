@@ -1,48 +1,7 @@
-import type { Html } from "#jsx/jsx-runtime";
 import { I18N_VERSION } from "./assets.ts";
 import { i18nSlot } from "./i18n.ts";
+import type { HtmlTitle, Page } from "./page.ts";
 import { I18N_VERSION_META_NAME } from "./_shared/i18n.ts";
-
-export type HtmlTitle = string | ((outer: string | undefined, req: Request) => string);
-
-export type Slots = {
-  readonly main: Html;
-  readonly [name: string]: Html | undefined;
-};
-
-export type Layout = {
-  readonly title?: HtmlTitle;
-  readonly styles?: string[];
-  readonly scripts?: string[];
-  readonly render?: (params: { req: Request; slots: Slots }) => Html;
-};
-
-export type PageOptions = {
-  readonly title?: HtmlTitle;
-  readonly styles?: string[];
-  readonly scripts?: string[];
-  readonly slots: Slots;
-  readonly status?: number | undefined;
-  readonly headers?: Readonly<Record<string, string>>;
-};
-
-export class Page {
-  readonly options: PageOptions;
-  readonly layouts: readonly Layout[];
-
-  constructor(options: PageOptions, layouts: readonly Layout[] = []) {
-    this.options = options;
-    this.layouts = layouts;
-  }
-
-  wrap(layout: Layout): Page {
-    return new Page(this.options, [layout, ...this.layouts]);
-  }
-}
-
-export function page(options: PageOptions): Page {
-  return new Page(options);
-}
 
 function applyTitle(req: Request, outer: string | undefined, title: HtmlTitle | undefined): string | undefined {
   if (typeof title === "string") {
@@ -105,6 +64,11 @@ function compose(req: Request, target: Page) {
   } as const;
 }
 
+/**
+ * ページとレイアウトを1つのHTMLにしたレスポンスを返却する。`i18nSlot`を設定したリクエストで呼び出す。
+ * - タイトル: 外側のレイアウトから順に決定する。関数で指定した場合は、外側で決定されたタイトルを取得して生成可能。
+ * - スタイルとスクリプト: レイアウト、部品（`withAssets()`）、ページの順に出力する。同じものは1つに統合する。
+ */
 export function htmlDocument(req: Request, target: Page): Response {
   const { title, elements, styles, scripts } = compose(req, target);
   const i18n = i18nSlot.get(req);

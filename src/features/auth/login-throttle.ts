@@ -1,11 +1,11 @@
+/*
+ * 接続元（IPアドレス）ごとにログインの試行を制限して、ユーザー名を変更しながら試行する攻撃を遅くする。
+ * アカウントロックとは独立にカウントする。
+ * パスワードの検証の前に試行としてカウントする。成功した場合は減算する。
+ */
+
 import type { DataBase } from "../../lib/db.ts";
 import type { LoginLimits } from "../../lib/config.ts";
-
-/**
- * 接続元（IPアドレス）ごとのログイン試行の制限。
- * アカウント名を変えながら試す攻撃を遅くする。アカウントロックとは独立に数える。
- * パスワードの検証の前に試行として数え、成功したら戻す。
- */
 
 type SelectBlockedUntilSqlReturned = {
   blocked_until: Date | null;
@@ -19,6 +19,9 @@ WHERE
   address = $1
 `;
 
+/**
+ * 接続元がログインの遮断中の場合は`true`。
+ */
 export async function isAddressBlocked(db: DataBase, address: string, now: Date): Promise<boolean> {
   const { rows } = await db.query<SelectBlockedUntilSqlReturned>(SELECT_BLOCKED_UNTIL_SQL, [address]);
   const blockedUntil = rows[0]?.blocked_until;
@@ -66,6 +69,15 @@ WHERE
   AND blocked_until IS NULL
 `;
 
+/**
+ * 接続元の試行を1回分カウントする。パスワードの検証の前に呼び出す。成功した場合は`refundAddressAttempt()`で減算する。
+ * カウントの開始から`limits.addressWindowMs`が経過しているか、遮断が解除されている場合は1から再カウントする。
+ * 遮断中の接続元はカウントせずに、`allowed`を`false`にして返却する。
+ *
+ * @returns 試行の可否と遮断の有無。
+ *   - `allowed`: 試行してよい場合は`true`
+ *   - `blocks`: この試行で遮断を開始した場合のみ`true`
+ */
 export async function reserveAddressAttempt(
   db: DataBase,
   limits: LoginLimits,
@@ -85,7 +97,7 @@ export async function reserveAddressAttempt(
   if (failedAttempts <= limits.addressMaxFailedAttempts) {
     return { allowed: true, blocks: false };
   }
-  // 同時に上限を超えたリクエストのうち、最初の1つだけ遮断を始める。
+  // 同時に上限を超過したリクエストは、最初の1つのみ遮断を開始する。
   const { rowCount } = await db.query(UPDATE_LOGIN_THROTTLE_BLOCKED_SQL, [
     address,
     new Date(now.getTime() + limits.addressBlockMs),
@@ -93,6 +105,9 @@ export async function reserveAddressAttempt(
   return { allowed: false, blocks: rowCount === 1 };
 }
 
+/**
+ * `reserveAddressAttempt()`でカウントした1回分を減算する。
+ */
 export async function refundAddressAttempt(db: DataBase, address: string): Promise<void> {
   await db.query(
     "UPDATE login_throttles SET failed_attempts = failed_attempts - 1 WHERE address = $1 AND failed_attempts > 0",
@@ -110,6 +125,9 @@ WHERE
   )
 `;
 
+/**
+ * カウントの開始から`limits.addressWindowMs`が経過した接続元の記録を削除する。遮断中の記録は削除しない。
+ */
 export async function sweepAddressFailures(db: DataBase, limits: LoginLimits, now: Date): Promise<void> {
   await db.query(DELETE_EXPIRED_LOGIN_THROTTLES_SQL, [new Date(now.getTime() - limits.addressWindowMs), now]);
 }

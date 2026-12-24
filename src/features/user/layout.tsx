@@ -1,5 +1,5 @@
 import { Form } from "../../components/form/form.tsx";
-import type { Layout } from "../../web/html-document.tsx";
+import type { Layout } from "../../web/page.ts";
 import { i18nSlot } from "../../web/i18n.ts";
 import { loginAccountSlot } from "../auth/login-account.ts";
 

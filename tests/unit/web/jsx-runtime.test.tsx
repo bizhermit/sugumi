@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { jsx, withAssets, type Html } from "#jsx/jsx-runtime";
 
-// withAssets のテスト用の部品。
 const FORM = { styles: ["/_assets/form.css"], scripts: ["/_assets/form.js"] };
 const FIELD = { styles: ["/_assets/field.css"] };
 
@@ -32,7 +31,7 @@ describe("jsx", () => {
     assert.equal((<p id="x">a</p>).value, '<p id="x">a</p>');
   });
 
-  it("空要素は閉じタグを出さない", () => {
+  it("空要素は閉じタグを出力しない", () => {
     assert.equal((<input name="x" />).value, '<input name="x">');
   });
 
@@ -40,7 +39,7 @@ describe("jsx", () => {
     assert.equal((<p title={'<"&>'}>{"<a&b>"}</p>).value, '<p title="&lt;&quot;&amp;&gt;">&lt;a&amp;b&gt;</p>');
   });
 
-  it("Htmlはエスケープせずそのまま埋め込む", () => {
+  it("`Html`はエスケープせずそのまま出力する", () => {
     const inner = <b>x</b>;
     assert.equal((<p>{inner}</p>).value, "<p><b>x</b></p>");
   });
@@ -50,17 +49,17 @@ describe("jsx", () => {
     assert.equal((<p aria-busy={true} aria-hidden={false}></p>).value, '<p aria-busy="true" aria-hidden="false"></p>');
   });
 
-  it("null/undefinedの属性は出さない", () => {
-    // 型では null を許していないため、ランタイムを直接呼ぶ。
+  it("`null`・`undefined`の属性は出力しない", () => {
+    // 型では`null`を許容していないため、ランタイムを直接呼び出す。
     assert.equal(jsx("p", { id: null, title: undefined }).value, "<p></p>");
   });
 
-  it("配列・null・真偽値の子", () => {
+  it("配列・`null`・真偽値の子", () => {
     assert.equal((<ul>{[<li>a</li>, null, false, <li>b</li>]}</ul>).value, "<ul><li>a</li><li>b</li></ul>");
   });
 
-  it("コンポーネントの戻り値が文字列ならエスケープする", () => {
-    // 型では Html 以外を返すコンポーネントを許していないため、ランタイムを直接呼ぶ。
+  it("コンポーネントの戻り値が文字列の場合はエスケープする", () => {
+    // 型では`Html`以外を返却するコンポーネントを許容していないため、ランタイムを直接呼び出す。
     assert.equal(jsx(() => "<b>x</b>", {}).value, "&lt;b&gt;x&lt;/b&gt;");
   });
 
@@ -78,15 +77,15 @@ describe("jsx", () => {
 });
 
 describe("className", () => {
-  it("文字列はそのままclassにする", () => {
+  it("文字列はそのまま`class`にする", () => {
     assert.equal((<p className="hoge fuga"></p>).value, '<p class="hoge fuga"></p>');
   });
 
-  it("配列は空白でつなぎ、false・null・undefinedは含まれない", () => {
+  it("配列は空白で連結し、`false`・`null`・`undefined`は含まれない", () => {
     assert.equal((<p className={["hoge", false, null, undefined, "fuga"]}></p>).value, '<p class="hoge fuga"></p>');
   });
 
-  it("空なら属性ごと設定しない", () => {
+  it("空の場合は属性ごと設定しない", () => {
     assert.equal((<p className=""></p>).value, "<p></p>");
     assert.equal((<p className={[false, undefined]}></p>).value, "<p></p>");
     assert.equal(jsx("p", { className: undefined }).value, "<p></p>");
@@ -96,7 +95,7 @@ describe("className", () => {
     assert.equal((<p className={['a"b']}></p>).value, '<p class="a&quot;b"></p>');
   });
 
-  it("classNameは入れ子配列に対応する", () => {
+  it("`className`は入れ子配列に対応する", () => {
     assert.equal(
       (<p className={["a", ["b", false, "c", ["d", "e"]], undefined]}></p>).value,
       '<p class="a b c d e"></p>',
@@ -104,7 +103,7 @@ describe("className", () => {
   });
 
   it("文字列以外は例外", () => {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- 型では指定不可の値を指定して、例外をスローすることを検証するため。
     const bad = [1] as unknown as string[];
     assert.throws(() => <p className={bad}></p>, TypeError);
   });
@@ -125,7 +124,7 @@ describe("withAssets", () => {
     assert.deepEqual(maybeForm(true).assets, [FORM]);
   });
 
-  it("同一コンポーネントのアセットの重複設定を防ぐ", () => {
+  it("同一コンポーネントのアセットの重複設定を防止する", () => {
     const html = (
       <div>
         <Form />
@@ -139,7 +138,7 @@ describe("withAssets", () => {
     assert.deepEqual((<Outer />).assets, [FORM, FIELD]);
   });
 
-  it("フラグメントと配列を通してもアセットが設定される", () => {
+  it("フラグメントと配列を経由した場合も、アセットが設定される", () => {
     const html = (
       <>
         {[<Field />]}

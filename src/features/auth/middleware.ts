@@ -5,6 +5,11 @@ import { loginAccountSlot } from "./login-account.ts";
 import { loginPathWithReturnTo } from "./_shared/login.ts";
 import { findSession, sessionSlot } from "./session.ts";
 
+/**
+ * ログインしていないリクエストを拒否する。
+ * GET・HEADはログイン後に元のURLへ遷移するようにして、ログイン画面へ遷移させる。それ以外は403で応答する。
+ * ログインしている場合は、`sessionSlot`と`loginAccountSlot`を設定してから処理を継続する。
+ */
 const requireLogin: Middleware = async (req, next) => {
   const { db, session: limits } = appSlot.get(req);
   const session = await findSession(db, limits, req);

@@ -7,22 +7,25 @@ events {
 }
 
 http {
+    # --- サーバーの情報とログ ---
     server_tokens off;
-    # アクセスログはアプリが出す。
+    # アクセスログはアプリが出力する。
     access_log off;
 
+    # --- タイムアウトとボディの上限 ---
     client_header_timeout 10s;
     client_body_timeout 10s;
     send_timeout 10s;
-    # アプリが受け取るリクエストボディの上限（src/web/form.tsのDEFAULT_MAX_BODY_BYTESと、ルートのbody.maxBytes）の最大値以上にする。
+    # アプリが受信するリクエストボディの上限（`src/web/form.ts`の`DEFAULT_MAX_BODY_BYTES`とルートの`body.maxBytes`）の最大値以上にする。
     client_max_body_size ${NGINX_MAX_BODY_BYTES};
-    # アプリがDBを待つ時間（src/lib/db.tsの接続待ちとクエリの上限の合計）より長くする。
+    # アプリがDBの応答を待機する時間（`src/lib/db.ts`の接続の待機とクエリの上限の合計）より長くする。
     proxy_read_timeout ${NGINX_PROXY_READ_TIMEOUT_SECONDS}s;
 
+    # --- 接続元ごとの制限 ---
     limit_conn_zone $binary_remote_addr zone=conn_per_address:10m;
     limit_req_zone $binary_remote_addr zone=req_per_address:10m rate=20r/s;
-    # POST /loginだけを別に数える。アプリは、接続元の制限中もパスワードの検証と同じだけCPUを使用するため。
-    # キーが空のリクエストは数えられない。$uriはデコードと正規化を済ませた値のため、/%6coginなども/loginとして数える。
+    # `POST /login`のみを別にカウントする。アプリは接続元の制限中もパスワードの検証と同じ量のCPUを使用するため。
+    # nginxはキーが空のリクエストをカウントしない。`$uri`はデコードと正規化が完了した値であるため、`/%6cogin`等も`/login`としてカウントする。
     map "$request_method $uri" $login_key {
         "POST /login" $binary_remote_addr;
         default       "";
@@ -31,30 +34,34 @@ http {
     limit_conn_status 429;
     limit_req_status 429;
 
+    # --- アプリへの転送先 ---
     upstream app {
-        # サーバーごとに違うため、ロードバランサーに置いたファイルを読む。
+        # サーバーごとに異なるため、ロードバランサーに配置したファイルを読み込む。
         include /etc/nginx/upstream/*.conf;
         keepalive 32;
-        # アプリが先に接続を閉じて502になるのを防ぐため、アプリのAPP_KEEP_ALIVE_TIMEOUT_SECONDSより短くする。
+        # アプリが先に接続を切断してnginxが502で応答することを防止するため、アプリの`APP_KEEP_ALIVE_TIMEOUT_SECONDS`より短くする。
         keepalive_timeout ${NGINX_KEEP_ALIVE_TIMEOUT_SECONDS}s;
     }
 
-    # ハンドシェイクでは、SNIでserverを選ぶ前のdefault_serverの値が使われるため、httpに書く。
+    # --- TLS ---
+    # ハンドシェイクではSNIで`server`を選択する前の`default_server`の値が使用されるため`http`に記述する。
     ssl_protocols TLSv1.2 TLSv1.3;
 
-    # IPv4だけで待ち受ける。[::]を書くと、IPv6を無効にしたホストで起動しない。
+    # --- HTTP（80） ---
+    # IPv4のみで待ち受ける。`[::]`を記述した場合は、IPv6を無効にしたホストで起動しない。
     server {
         listen 80;
         server_name ${NGINX_SERVER_NAME};
         return 301 https://$host$request_uri;
     }
 
-    # 444は、応答せずに接続を閉じる。
+    # 444は応答せずに接続を切断する。
     server {
         listen 80 default_server;
         return 444;
     }
 
+    # --- HTTPS（443） ---
     server {
         listen 443 ssl;
         server_name ${NGINX_SERVER_NAME};
@@ -63,13 +70,13 @@ http {
 
         limit_conn conn_per_address 20;
 
-        # proxy_set_headerとlimit_reqは、locationに1つでも書くと外側の分を引き継がないため、locationを分けない。
+        # `proxy_set_header`と`limit_req`は`location`に1つでも記述した場合は、外側の分を継承しないため`location`を分割しない。
         location / {
             proxy_pass http://app;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
             proxy_set_header Host $host;
-            # 接続元だけで上書きする。利用者が送った値を転送すると、どのアドレスでも名乗れてしまう。
+            # 接続元のみで上書きする。利用者が送信した値を転送した場合は、どのアドレスでも偽装可能。
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
             limit_req zone=req_per_address burst=100 nodelay;
@@ -77,8 +84,8 @@ http {
         }
     }
 
-    # 証明書のホスト名を知られないよう、ほかのホスト名のSNIには証明書を返さない。
-    # 421を返すのは、SNIが合っていてHostだけが違うリクエスト。
+    # 証明書のホスト名を知られないよう、他のホスト名のSNIには証明書を送信しない。
+    # SNIが一致していてHostのみが異なるリクエストには421で応答する。
     server {
         listen 443 ssl default_server;
         ssl_reject_handshake on;

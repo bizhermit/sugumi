@@ -1,6 +1,7 @@
-/**
- * アカウントを作成する。
- *   node scripts/create-account.ts <username> <displayName>
+/*
+ * > node scripts/create-account.ts <username> <displayName>
+ *
+ * パスワードは実行後の入力で取得する。
  */
 
 import { createInterface } from "node:readline/promises";

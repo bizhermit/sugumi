@@ -35,6 +35,10 @@ export class EnumSchema<
   }
 }
 
+/**
+ * `values`のいずれかの文字列のみを許容するスキーマを生成する。
+ * `values`に空文字を追加した場合は、空文字を未入力として処理せずに許容する。
+ */
 export function $enum<T extends readonly [string, ...string[]], const O extends CommonOptions<any> = {}>(
   values: T,
   options: O & CommonOptions<T[number]> = {} as O,

@@ -15,7 +15,7 @@ describe("createApp", () => {
   let server: TestServer;
 
   before(async () => {
-    // DBを使用しないため繋がらないURLを使用する
+    // DBを使用しないため、接続不可のURLを使用する。
     server = await startTestServer(createDb("postgres://localhost/unused", createTestLogger()));
   });
 
@@ -76,7 +76,7 @@ function postForm(server: TestServer, path: string, length: number): Promise<Res
 function sendUntilClosed(port: number, request: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let received = "";
-    // 非ASCIIのバイトをそのまま送れるように、1文字を1バイトにする。
+    // 非ASCIIのバイトをそのまま送信可能にするため、1文字を1バイトにする。
     const socket = connect(port, "127.0.0.1", () => socket.write(request, "latin1"));
     socket.setEncoding("latin1");
     socket.on("data", (chunk: string) => {
@@ -103,7 +103,7 @@ function sendUntilHead(port: number, request: string): Promise<string> {
       }
     });
     socket.on("error", reject);
-    socket.on("close", () => reject(new Error("応答のヘッダを受け取る前に接続が閉じました。")));
+    socket.on("close", () => reject(new Error("応答のヘッダーを受信する前に、接続が切断されました。")));
   });
 }
 
@@ -111,7 +111,7 @@ type KeepAliveResponse = {
   readonly status: number | undefined;
   readonly connection: string | undefined;
   /**
-   * 前のリクエストと同じ接続で送れた場合にtrue。
+   * 前のリクエストと同じ接続で送信した場合は`true`。
    */
   readonly reusedSocket: boolean;
 };
@@ -133,7 +133,7 @@ function requestWith(
   });
 }
 
-describe("createApp: Endpointの設定", () => {
+describe("`createApp`: `Endpoint`の設定", () => {
   const db = createDb("postgres://localhost/unused", createTestLogger());
   const calls: string[] = [];
 
@@ -169,41 +169,41 @@ describe("createApp: Endpointの設定", () => {
     await server.close();
   });
 
-  it("bodyを指定しない場合は、DEFAULT_MAX_BODY_BYTESを超えるリクエストボディに413を返す", async () => {
+  it("`body`を指定しない場合は、`DEFAULT_MAX_BODY_BYTES`を超過するリクエストボディに413で応答する", async () => {
     assert.equal((await postForm(server, "/default", 100)).status, 200);
     assert.equal((await postForm(server, "/default", DEFAULT_MAX_BODY_BYTES)).status, 413);
   });
 
-  it("body.maxBytesを超えるリクエストボディには413を返す", async () => {
+  it("`body.maxBytes`を超過するリクエストボディには413で応答する", async () => {
     assert.equal((await postForm(server, "/small", 100)).status, 200);
     assert.equal((await postForm(server, "/small", 2000)).status, 413);
   });
 
-  it("body.maxBytesを既定より大きくした場合は、既定の上限を超えるリクエストボディも受け取る", async () => {
+  it("`body.maxBytes`を既定より大きくした場合は、既定の上限を超過するリクエストボディも受信する", async () => {
     const accepted = await postForm(server, "/large", DEFAULT_MAX_BODY_BYTES);
     assert.equal(accepted.status, 200);
     assert.equal(await accepted.text(), String(DEFAULT_MAX_BODY_BYTES));
   });
 
-  it("middleware()で付けたミドルウェア、Endpointのmiddleware、handlerの順に実行する", async () => {
+  it("`middleware()`で設定したミドルウェア、`Endpoint`の`middleware`、`handler`の順に実行する", async () => {
     calls.length = 0;
     assert.equal((await fetch(`${server.baseUrl}/order`)).status, 200);
     assert.deepEqual(calls, ["group", "endpoint", "handler"]);
   });
 
-  it("GETにbodyを指定した場合は、起動時に例外を投げる", async () => {
+  it("GETに`body`を指定した場合は、起動時に例外をスローする", async () => {
     await assert.rejects(
       startTestServer(db, { "/x": { GET: { body: {}, handler: ok } } }),
-      /\/xのGETにbodyは指定できません/,
+      /\[GET\] \/x : bodyは指定できません。$/,
     );
   });
 
-  it("body.maxBytesが正の整数でない場合は、起動時に例外を投げる", async () => {
+  it("`body.maxBytes`が正の整数でない場合は、起動時に例外をスローする", async () => {
     await Promise.all(
       [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY].map((maxBytes) =>
         assert.rejects(
           startTestServer(db, { "/x": { POST: { body: { maxBytes }, handler: ok } } }),
-          /\/xのPOSTのbody\.maxBytesが正の整数ではありません/,
+          new RegExp(`\\[POST\\] /x : body\\.maxBytesには正の整数を指定してください（指定値: ${maxBytes}）。$`),
           String(maxBytes),
         ),
       ),
@@ -211,7 +211,7 @@ describe("createApp: Endpointの設定", () => {
   });
 });
 
-describe("createApp: リクエストボディを受け取り終える前の応答", () => {
+describe("`createApp`: リクエストボディの受信が完了する前の応答", () => {
   let server: TestServer;
 
   before(async () => {
@@ -224,9 +224,9 @@ describe("createApp: リクエストボディを受け取り終える前の応�
     await server.close();
   });
 
-  it("リクエストボディを受け取り終える前に応答した場合は、接続を閉じる", async () => {
+  it("リクエストボディの受信が完了する前に、応答した場合は接続を切断する", async () => {
     const { port, host } = new URL(server.baseUrl);
-    // リクエストボディをわざと送らず、受け取り終えていない状態を作る
+    // リクエストボディを意図的に送信せず、受信が完了していない状態にする。
     const received = await sendUntilClosed(
       Number(port),
       [
@@ -243,7 +243,7 @@ describe("createApp: リクエストボディを受け取り終える前の応�
     assert.match(received, /^connection: close\r$/im);
   });
 
-  it("リクエストボディを受け取り終えてから応答した場合は、接続を閉じない", async () => {
+  it("リクエストボディの受信が完了してから、応答した場合は接続を切断しない", async () => {
     const res = await postForm(server, "/post", 100);
     assert.equal(res.status, 200);
     assert.notEqual(res.headers.get("connection"), "close");
@@ -263,7 +263,7 @@ describe("createApp: リクエストボディを受け取り終える前の応�
       headers: { "sec-fetch-site": "cross-site" },
     },
   ]) {
-    it(`ボディのないリクエストには、ルートのhandlerを通らずに応答しても接続を閉じない: ${name}`, async () => {
+    it(`ボディのないリクエストには、ルートの\`handler\`を経由せずに応答した場合も接続を切断しない: ${name}`, async () => {
       const agent = new Agent({ keepAlive: true, maxSockets: 1 });
       try {
         const first = await requestWith(agent, server, options);
@@ -278,7 +278,7 @@ describe("createApp: リクエストボディを受け取り終える前の応�
     });
   }
 
-  it("ヘッダと一緒に届いたリクエストボディは、読まずに応答しても接続を閉じない", async () => {
+  it("ヘッダーと一緒に受信したリクエストボディは、読み込まずに応答した場合も接続を切断しない", async () => {
     const { port, host } = new URL(server.baseUrl);
     const head = await sendUntilHead(
       Number(port),
@@ -293,7 +293,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-describe("createApp: 不正なリクエストURL", () => {
+describe("`createApp`: 不正なリクエストURL", () => {
   const lines: string[] = [];
   let onLine: (() => void) | undefined;
   let server: TestServer;
@@ -318,13 +318,13 @@ describe("createApp: 不正なリクエストURL", () => {
     await server.close();
   });
 
-  // fetchはURLを正規化してから送るため、リクエストを直接書いて送る。
+  // `fetch`はURLを正規化してから送信するため、リクエストを直接記述して送信する。
   function get(target: string): Promise<string> {
     const { port, host } = new URL(server.baseUrl);
     return sendUntilClosed(Number(port), `GET ${target} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
   }
 
-  // アクセスログは応答を送り終えてから出るため、応答を受け取った時点ではまだ出ていないことがある。
+  // アクセスログは応答の送信が完了してから出力されるため、応答を受信した時点では出力されていないことがある。
   async function logged(count: number): Promise<Record<string, unknown>[]> {
     await new Promise<void>((resolve) => {
       onLine = () => {
@@ -339,7 +339,7 @@ describe("createApp: 不正なリクエストURL", () => {
     });
   }
 
-  it("`/`で始まるパスとクエリの形でないURLには400を返す", async () => {
+  it("`/`で始まるパスとクエリの形でないURLには400で応答する", async () => {
     const targets = [
       "//",
       "///",
@@ -360,7 +360,7 @@ describe("createApp: 不正なリクエストURL", () => {
     );
   });
 
-  it("制御文字や非ASCIIの文字を含むURLには400を返す", async () => {
+  it("制御文字や非ASCIIの文字を含むURLには400で応答する", async () => {
     const targets = ["/ok\tx", "/ok\0x", "/ok\x7fx", "/ok\xe9"];
     await Promise.all(
       targets.map(async (target) => {
@@ -369,20 +369,20 @@ describe("createApp: 不正なリクエストURL", () => {
     );
   });
 
-  it("400を返したあとも、続くリクエストを処理する", async () => {
+  it("400で応答した後も、後続のリクエストを処理する", async () => {
     assert.match(await get("//"), /^HTTP\/1\.1 400 /);
     assert.match(await get("/ok?a=1"), /^HTTP\/1\.1 200 /);
   });
 
-  it("400の応答にもセキュリティヘッダを付ける", async () => {
+  it("400の応答にもセキュリティヘッダーを設定する", async () => {
     const received = await get("//");
     assert.match(received, /^content-security-policy: /im);
     assert.match(received, /^content-type: text\/plain/im);
     assert.match(received, /\r\nBad Request\r\n/);
   });
 
-  it("受け取ったURLを、警告とアクセスログにurlとして1行ずつ出す", async () => {
-    // そのまま行に書かれると、レコードを途中で閉じて別のレコードを続けられる文字列。
+  it("受信したURLを警告とアクセスログに`url`として1行ずつ出力する", async () => {
+    // そのまま行に出力された場合に、レコードを途中で閉じて別のレコードを追加可能な文字列。
     const target = '//x"}\\{"level":"error","msg":"x"}';
     lines.length = 0;
     assert.match(await get(target), /^HTTP\/1\.1 400 /);
@@ -403,7 +403,7 @@ describe("createApp: 不正なリクエストURL", () => {
     assert.ok(!("path" in access) && !("query" in access));
   });
 
-  it("ログに出すURLは1024文字で切り詰める", async () => {
+  it("ログに出力するURLは、1024文字で切り詰める", async () => {
     const target = `//${"a".repeat(5000)}`;
     lines.length = 0;
     assert.match(await get(target), /^HTTP\/1\.1 400 /);

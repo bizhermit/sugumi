@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 使用していないタグのイメージを削除する。compose.yamlと同じディレクトリに置いて実行する。
+# 使用していないタグのイメージを削除する。`compose.yaml`と同じディレクトリに配置して実行する。
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -12,12 +12,13 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
-# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+# タグ`$1`で`compose.yaml`が使用するイメージを1行に1つ出力する。
 images() {
   IMAGE_TAG="$1" docker compose --profile '*' config --images
 }
 
-# タグの候補は、1つ目のイメージのタグから拾う。
+# --- タグの選択 ---
+# タグの候補は1つ目のイメージのタグから取得する。
 first=$(images check | head -n 1)
 repository=${first%:check}
 
@@ -29,11 +30,11 @@ for tag in $(docker images "$repository" --format '{{.Tag}}'); do
   tags+=("$tag")
 done
 if [ ${#tags[@]} -eq 0 ]; then
-  echo "削除できるイメージはありません。"
+  echo "削除可能なイメージはありません。"
   exit 0
 fi
 
-echo "削除するタグを番号で選んでください（現在: ${current:-（なし）}）:"
+echo "削除するタグを番号で選択してください（現在: ${current:-（なし）}）:"
 select tag in "${tags[@]}"; do
   [ -n "$tag" ] && break
 done
@@ -41,6 +42,7 @@ if [ -z "${tag:-}" ]; then
   exit 1
 fi
 
+# --- イメージの削除 ---
 if ! ask "「$tag」を削除します。よろしいですか？"; then
   exit 0
 fi
@@ -50,7 +52,8 @@ for image in $(images "$tag"); do
   fi
 done
 
+# --- イメージファイルの削除 ---
 file="$PROJECT-$tag.tar.gz"
-if [ -f "$file" ] && ask "イメージファイル「$file」が残っています。削除しますか？"; then
+if [ -f "$file" ] && ask "イメージファイル「$file」が存在します。削除しますか？"; then
   rm "$file"
 fi

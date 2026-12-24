@@ -9,6 +9,9 @@ const ASSETS = {
   scripts: [asset(import.meta.resolve("./_client/password-input.ts"))],
 };
 
+/**
+ * パスワードの入力欄を出力する。併せて読み込むスクリプトが、入力内容の表示を切り替えるボタンを追加する。
+ */
 export function PasswordInput(props: Props): Html {
   return withAssets(<input type="password" {...props} />, ASSETS);
 }

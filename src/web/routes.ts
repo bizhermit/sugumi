@@ -1,5 +1,5 @@
 import type { ReadFormOptions } from "./form.ts";
-import { Page, type Layout } from "./html-document.tsx";
+import { Page, type Layout } from "./page.ts";
 
 export type RouteHandler = (req: Request) => Response | Page | Promise<Response | Page>;
 
@@ -10,7 +10,7 @@ export type Method = (typeof METHODS)[number];
 
 export type Endpoint = {
   /**
-   * GETはリクエストボディを読まないため指定できない。
+   * GETはリクエストボディを読み込まないため指定不可。
    */
   readonly body?: ReadFormOptions;
   readonly middleware?: readonly Middleware[];
@@ -30,6 +30,9 @@ function mapEndpoints(route: Route, map: (endpoint: Endpoint) => Endpoint): Rout
   return mapped;
 }
 
+/**
+ * `routes`の全てのパスの前に`path`を付与する。`routes`の`"/"`は`path`そのものに変換する。末尾に`"/"`を付与しない。
+ */
 export function prefix(path: string, routes: RouteMap): RouteMap {
   const result: Record<string, Route> = {};
   for (const [key, route] of Object.entries(routes)) {
@@ -39,7 +42,7 @@ export function prefix(path: string, routes: RouteMap): RouteMap {
 }
 
 /**
- * handlersをroutesのすべてのEndpointに付け、Endpoint自身のmiddlewareより先に実行させる。
+ * `handlers`を`routes`の全ての`Endpoint`に設定して、`Endpoint`自身の`middleware`より先に実行させる。
  */
 export function middleware(handlers: readonly Middleware[], routes: RouteMap): RouteMap {
   const result: Record<string, Route> = {};
@@ -52,6 +55,10 @@ export function middleware(handlers: readonly Middleware[], routes: RouteMap): R
   return result;
 }
 
+/**
+ * `routes`の全ての`Endpoint`のハンドラーが返却したページに`def`を適用する。ハンドラーが`Response`を返却した場合は何もしない。
+ * 入れ子にした場合は外側の`layout()`に指定したレイアウトを外側に適用する。
+ */
 export function layout(def: Layout, routes: RouteMap): RouteMap {
   const result: Record<string, Route> = {};
   for (const [key, route] of Object.entries(routes)) {

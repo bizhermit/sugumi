@@ -15,11 +15,12 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 /**
- * scripts/build-assets.tsがdist/assets.jsonに書き出す。
+ * `scripts/build-assets.ts`が`dist/assets.json`に出力する。
  */
 export type AssetManifest = {
   /**
-   * キーはdist/public/からの相対パス。値はそのファイルのバージョンで、URLのvとETagに使う。
+   * - キー: `dist/public/`からの相対パス
+   * - 値: そのファイルのバージョン
    */
   readonly files: Readonly<Record<string, string>>;
   readonly i18nVersion: string;
@@ -32,6 +33,9 @@ type Asset = {
 };
 
 export type AssetCache = {
+  /**
+   * キャッシュさせる秒数を指定する。0以下を指定した場合は、毎回サーバーに確認させる（`no-cache`）。
+   */
   readonly maxAge: number;
   readonly immutable?: boolean;
 };
@@ -52,10 +56,10 @@ const CLIENT_DIRECTORY = /(^|\/)_client\//;
 
 function loadManifest(): AssetManifest {
   try {
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- scripts/build-assets.tsがAssetManifestの形で書き出している。
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `scripts/build-assets.ts`が`AssetManifest`の形で出力しているため。
     return JSON.parse(readFileSync(MANIFEST_FILE, "utf8")) as AssetManifest;
   } catch (err) {
-    throw new Error("アセットの一覧（dist/assets.json）を読めません。", { cause: err });
+    throw new Error("アセットの一覧（dist/assets.json）を読み取れません。", { cause: err });
   }
 }
 
@@ -77,6 +81,13 @@ const caches = new Map<string, AssetCache>();
 
 export const I18N_VERSION = manifest.i18nVersion;
 
+/**
+ * 配信する全てのアセット（`dist/public/`のファイル）を返却する。
+ *
+ * @returns アセットの一覧。
+ *   - `name`: `dist/public/`からの相対パス
+ *   - `body`: ファイルの内容
+ */
 export function listAssets(): { readonly name: string; readonly body: Buffer }[] {
   return [...assets].map(([name, found]) => ({ name, body: found.body }));
 }
@@ -88,6 +99,12 @@ function cacheControl(cache: AssetCache): string {
   return `public, max-age=${cache.maxAge}${cache.immutable ? ", immutable" : ""}`;
 }
 
+/**
+ * `ASSETS_PREFIX`で始まるパスへのリクエストにアセットで応答する。
+ * GET・HEAD以外の場合は405、アセットがない場合は404、内容が変更されていない場合は304で応答する。
+ * クエリの`v`がアセットのバージョンと一致する場合のみ、`asset()`で指定したキャッシュを許可する。
+ * 既定は90日・`immutable`。
+ */
 export function serveAsset(req: Request, url: URL): Response {
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
@@ -99,7 +116,7 @@ export function serveAsset(req: Request, url: URL): Response {
   }
 
   const headers = new Headers({ "content-type": found.contentType, etag: `"${found.version}"` });
-  // vがversionと一致するURLは内容が変わるとvの値も変わるため、キャッシュを破棄させる必要はない。
+  // `v`が`version`と一致するURLでは内容を変更した場合に`v`の値も変更されるため、キャッシュを破棄させる必要はない。
   headers.set(
     "cache-control",
     url.searchParams.get("v") === found.version ? cacheControl(caches.get(name) ?? DEFAULT_CACHE) : "no-cache",
@@ -111,10 +128,16 @@ export function serveAsset(req: Request, url: URL): Response {
 }
 
 /**
- * ページから読み込むアセットのURLを返す。
+ * ページから読み込むアセットのURLを返却する。
  *
  * const style = asset(import.meta.resolve("./_client/style.css"));
  * const script = asset(import.meta.resolve("./_client/script.ts"));
+ *
+ * @param file `src/`の中の`_client/`にあるファイルのURL。
+ *   それ以外のものやアセットの一覧（`dist/assets.json`）にないものの場合は例外をスローする。
+ * @param options.cache URLの`v`がバージョンと一致する場合に、ブラウザに許可するキャッシュ。
+ *   `maxAge`は秒数。
+ *   同じファイルに異なる値を指定した場合は例外をスローする。
  */
 export function asset(file: string, options: AssetOptions = {}): string {
   const path = fileURLToPath(file);
@@ -132,7 +155,7 @@ export function asset(file: string, options: AssetOptions = {}): string {
   if (options.cache != null) {
     const current = caches.get(name);
     if (current != null && (current.maxAge !== options.cache.maxAge || current.immutable !== options.cache.immutable)) {
-      throw new Error(`${name} に異なる cache が指定されています`);
+      throw new Error(`${name}に異なるcacheが指定されています。`);
     }
     caches.set(name, options.cache);
   }

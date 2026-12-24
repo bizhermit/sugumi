@@ -14,6 +14,7 @@ for (const password of document.querySelectorAll<HTMLInputElement>('input[type="
   });
   (password.closest("label") ?? password).after(toggleButton);
 
+  // 表示したまま送信した場合は、ブラウザがパスワードの保存を提案しないことがある。
   password.form?.addEventListener("submit", () => {
     password.type = "password";
     toggleButton.setAttribute("aria-pressed", "false");

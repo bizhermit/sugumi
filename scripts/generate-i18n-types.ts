@@ -1,8 +1,8 @@
-/**
- * locales/ の言語リソースから、文言のキーの型（src/lib/_shared/i18n-texts.ts）を生成する。
+/*
+ * `locales/`の言語リソースから文言のキーの型（`src/lib/_shared/i18n-texts.ts`）を生成する。
  * > node scripts/generate-i18n-types.ts <options>
- * `--check`: 生成済みのファイルが locales/ と合っているかを確かめる。
- * `--allow-missing-locales`: 言語間のファイルとキーの過不足を調べない。
+ * `--check`: 生成済みのファイルが`locales/`と一致しているかを検証する。
+ * `--allow-missing-locales`: 言語間のファイルとキーの過不足を検査しない。
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -46,7 +46,9 @@ const addonType =
         .map((addon) => JSON.stringify(addon))
         .join(" | ");
 
-const output = `// scripts/generate-i18n-types.ts が locales/ から生成する。直接編集しない。
+const output = `/*
+ * \`scripts/generate-i18n-types.ts\`が、\`locales/\`から生成する。直接編集しない。
+ */
 
 export type I18nTexts = {
 ${lines.join("\n")}
@@ -59,7 +61,7 @@ const current = existsSync(OUT_FILE) ? readFileSync(OUT_FILE, "utf8") : undefine
 
 if (process.argv.includes("--check")) {
   if (current !== output) {
-    console.error(`${OUT_FILE} が locales/ と合っていません。npm run i18n:types で生成し直してください。`);
+    console.error(`${OUT_FILE}がlocales/と一致していません。npm run i18n:typesで再生成してください。`);
     process.exit(1);
   }
 } else if (current !== output) {

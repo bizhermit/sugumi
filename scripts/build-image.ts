@@ -1,8 +1,9 @@
-/**
- * サーバー用イメージ作成スクリプト
- * - イメージのビルド、書き出しまたはレジストリへの登録、gitタグの作成を行う。
- * - 引数
- *   0. タグ（任意）: 指定がない場合は対話形式で入力を受け付ける。
+/*
+ * サーバー用イメージのビルド、エクスポートまたはレジストリへの登録、gitタグの作成を実行する。
+ * > node scripts/build-image.ts <タグ>
+ *
+ * タグを指定しない場合は、対話形式の入力で取得する。
+ * コミットしていない変更がある場合は、指定したタグを使用せずにコミットのハッシュをタグにする。gitタグは作成しない。
  */
 
 import { execFile, spawn } from "node:child_process";
@@ -13,10 +14,10 @@ import { promisify } from "node:util";
 import { createGzip } from "node:zlib";
 
 const BAKE_FILE = "deploy/bake.hcl";
-// deploy/bake.hclのIMAGE_PREFIXと、deploy/server/*/compose.yamlのイメージ名の既定値に揃える。
+// `deploy/bake.hcl`の`IMAGE_PREFIX`と`deploy/server/*/compose.yaml`のイメージ名の既定値に一致させる。
 const APP_NAME = "myapp";
-// サーバーごとに書き出すイメージ。deploy/server/<サーバー>/compose.yamlが使用するイメージと揃える。
-// ファイル名の<APP_NAME>-<サーバー>は、そのcompose.yamlのnameと揃える（deploy/server/deployが読み込むファイルを探すのに使用する）。
+// サーバーごとにエクスポートするイメージは、`deploy/server/<サーバー>/compose.yaml`が使用するイメージと一致させる。
+// ファイル名の`<APP_NAME>-<サーバー>`は、その`compose.yaml`の`name`と一致させる。`deploy/server/deploy`が読み込むファイルを検索するために使用する。
 const SERVER_IMAGES: Readonly<Record<string, readonly string[]>> = {
   lb: ["lb"],
   app: ["app"],
@@ -37,7 +38,7 @@ async function git(args: Array<string>) {
 }
 
 /**
- * 終了コード0ならtrue。出力は端末にそのまま流す。
+ * 終了コードが0の場合は`true`を返却する。出力は端末にそのまま表示する。
  */
 function run(command: string, args: Array<string>, env?: Record<string, string>) {
   return new Promise<boolean>((resolve) => {
@@ -51,7 +52,7 @@ function run(command: string, args: Array<string>, env?: Record<string, string>)
 }
 
 /**
- * 標準入力から1行読む。EOFなら空文字。
+ * 標準入力から読み込んだ1行の前後の空白を除去して返却する。EOFの場合は空文字を返却する。
  */
 function prompt(message: string) {
   process.stdout.write(`${message}: `);
@@ -79,11 +80,12 @@ async function save(images: readonly string[], output: string) {
   const saved = new Promise<boolean>((resolve) => child.on("close", (code) => resolve(code === 0)));
   await pipeline(child.stdout, createGzip(), createWriteStream(output));
   if (!(await saved)) {
-    throw new Error(`イメージの書き出しに失敗しました: ${output}`);
+    throw new Error(`イメージのエクスポートに失敗しました: ${output}`);
   }
 }
 
 async function main() {
+  // --- タグの決定 ---
   const hash = await git(["rev-parse", "--short", "HEAD"]);
   let tag = process.argv[2]?.trim() ?? "";
   let createTag = tag !== "";
@@ -104,13 +106,17 @@ async function main() {
     if (!confirm("コミットしていない変更があります。続行しますか？")) {
       fail("処理を中止しました。");
     }
-    console.warn(`未コミットがあるため、タグはハッシュ（${hash}）で作成します。`);
+    console.warn(`未コミットがあるため、タグはハッシュ（${hash}）でビルドします。`);
     tag = hash;
     createTag = false;
   }
 
   if (!TAG_PATTERN.test(tag)) {
-    fail("タグに使えない名前です。", "  半角英数字で始まり、半角英数字と記号（._-）のみ可。1~128文字", `: ${tag}`);
+    fail(
+      "タグに使用できない名前です。",
+      "  半角英数字で始まる1~128文字にしてください。半角英数字と記号（._-）のみ使用できます。",
+      `: ${tag}`,
+    );
   }
 
   if (createTag) {
@@ -119,27 +125,33 @@ async function main() {
       () => false,
     );
     if (exists) {
-      fail(`すでにタグが存在します: ${tag}`);
+      fail(`既にタグが存在します: ${tag}`);
     }
   }
 
+  // --- 配布方法とCPUの入力 ---
   const registryPrefix = prompt(
-    "レジストリに登録する場合は、レジストリを含めたイメージ名を入力してください（例: registry.example.com/myapp、未入力: ファイルに保存）",
+    "レジストリに登録する場合は、レジストリを含むイメージ名を入力してください（例: registry.example.com/myapp | 未入力: ファイルに保存）",
   );
   if (registryPrefix !== "" && !IMAGE_PREFIX_PATTERN.test(registryPrefix)) {
-    fail("イメージ名に使えない名前です。", "  半角英小文字と数字、記号（._:/-）のみ可。", `: ${registryPrefix}`);
+    fail(
+      "イメージ名に使用できない名前です。",
+      "  半角英小文字と数字、記号（._:/-）のみ使用できます。",
+      `: ${registryPrefix}`,
+    );
   }
   const push = registryPrefix !== "";
   const prefix = push ? registryPrefix : APP_NAME;
 
-  const platform = prompt(`サーバーのCPUを入力してください（${PLATFORMS.join(" | ")}、未入力: このマシンと同じ）`);
+  const platform = prompt(`サーバーのCPUを入力してください（${PLATFORMS.join(" | ")} | 未入力: このマシンと同じ）`);
   if (platform !== "" && !PLATFORMS.includes(platform)) {
-    fail(`${PLATFORMS.join(" | ")} のいずれかを指定してください: ${platform}`);
+    fail(`${PLATFORMS.join(" | ")}のいずれかを指定してください: ${platform}`);
   }
 
-  console.log("イメージを作成します。");
+  // --- 内容の確認 ---
+  console.log("イメージをビルドします。");
   console.log(`  イメージ: ${prefix}/{${Object.values(SERVER_IMAGES).flat().join(",")}}:${tag}`);
-  console.log(`  配り方: ${push ? "レジストリに登録" : `ファイルに保存（${OUTPUT_DIR}/）`}`);
+  console.log(`  配布方法: ${push ? "レジストリに登録" : `ファイルに保存（${OUTPUT_DIR}/）`}`);
   console.log(`  CPU: ${platform === "" ? "作業中のマシンと同じ" : platform}`);
   console.log(`  gitタグの作成: ${createTag ? "する" : "しない"}`);
   if (!confirm("よろしいですか？")) {
@@ -147,10 +159,12 @@ async function main() {
     process.exit(0);
   }
 
+  // --- gitタグの作成 ---
   if (createTag) {
     await git(["tag", "--annotate", "--message", tag, tag]);
   }
 
+  // --- ビルドとエクスポート ---
   const outputs: string[] = [];
   try {
     const bakeArgs = ["buildx", "bake", "-f", BAKE_FILE, push ? "--push" : "--load"];
@@ -163,16 +177,17 @@ async function main() {
 
     if (!push) {
       await mkdir(OUTPUT_DIR, { recursive: true });
-      /* oxlint-disable no-await-in-loop */
-      for (const [server, names] of Object.entries(SERVER_IMAGES)) {
-        const output = `${OUTPUT_DIR}/${APP_NAME}-${server}-${tag}.tar.gz`;
-        await save(
-          names.map((name) => `${prefix}/${name}:${tag}`),
-          output,
-        );
-        outputs.push(output);
-      }
-      /* oxlint-enable no-await-in-loop */
+      const saved = await Promise.all(
+        Object.entries(SERVER_IMAGES).map(async ([server, names]) => {
+          const output = `${OUTPUT_DIR}/${APP_NAME}-${server}-${tag}.tar.gz`;
+          await save(
+            names.map((name) => `${prefix}/${name}:${tag}`),
+            output,
+          );
+          return output;
+        }),
+      );
+      outputs.push(...saved);
     }
   } catch (e) {
     if (createTag) {
@@ -181,15 +196,17 @@ async function main() {
     throw e;
   }
 
+  // --- ビルドしたイメージの表示 ---
   if (push) {
     console.log("イメージをレジストリに登録しました。各サーバーの.envに次の値を設定してください。");
     console.log(`  IMAGE_PREFIX=${prefix}`);
     console.log(`  IMAGE_TAG=${tag}`);
   } else {
-    console.log("イメージを作成しました。");
+    console.log("イメージをビルドしました。");
     outputs.forEach((output) => console.log(`  ${output}`));
   }
 
+  // --- gitタグのpush ---
   if (createTag) {
     await git(["push", "origin", `refs/tags/${tag}`]);
     console.log(`タグをpushしました: ${tag}`);

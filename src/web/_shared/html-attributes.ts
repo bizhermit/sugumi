@@ -1,13 +1,14 @@
-/**
- * JSX で属性を型チェックするタグとその属性。jsx-runtime.ts の JSX.IntrinsicElements で使用する。
- * ここにないタグには、どの属性でも書ける。ここにあるタグに属性が足りなければ、仕様を確かめて足す。
+/*
+ * JSXで属性を型チェックするタグとその属性を定義する。`jsx-runtime.ts`の`JSX.IntrinsicElements`で使用する。
+ * ここにないタグにはどの属性でも記述可能。ここにあるタグに属性が不足している場合は、仕様を確認して追加する。
  *
- * TypeScript は `-` を含む属性名（data-*・aria-* など）をチェックしないため、ここには書かない。
- * on* と style は CSP で使えないため型に入れず、書いた場合はエラーとする。
- * 各型は Record<string, unknown> に代入できるよう、interface ではなく type で書く。
+ * TypeScriptは、`-`を含む属性名（`data-*`・`aria-*`等）をチェックしないためここには記述しない。
+ * `on*`と`style`はCSPで使用不可であるため型から除外する。記述した場合はエラーとする。
+ * 各型は`Record<string, unknown>`に代入可能にするため、`interface`ではなく`type`で記述する。
  *
- * Chrome・Firefox・Safari のどれかが対応していれば入れ、対応していないブラウザは行末の「未対応：」に書く。
- * 追加と更新は MDN の仕様と対応状況を確かめて行う。
+ * Chrome・Firefox・Safariのどれかが対応している場合は追加する。
+ * 対応していないブラウザは「未対応:」、一部の値や機能にのみ対応しているブラウザは「一部対応:」として行末か直前の行に記述する。
+ * 追加と更新はMDNの仕様と対応状況を確認して実行する。
  */
 
 type Num = number | `${number}`;
@@ -21,7 +22,7 @@ type Global = {
   title?: string;
   lang?: string;
   dir?: "ltr" | "rtl" | "auto";
-  hidden?: boolean | "until-found"; // until-found は一部対応：Safari（2026-10 時点）
+  hidden?: boolean | "until-found"; // `until-found`は一部対応: Safari（2026-10時点）
   inert?: boolean;
   tabindex?: Num;
   accesskey?: string;
@@ -29,18 +30,18 @@ type Global = {
   role?: string;
   translate?: "yes" | "no";
   spellcheck?: "true" | "false";
-  autocapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters"; // 未対応：Safari（デスクトップ）（2026-10 時点）
+  autocapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters"; // 未対応: Safari（デスクトップ）（2026-10時点）
   autocorrect?: "on" | "off";
   inputmode?: "none" | "text" | "decimal" | "numeric" | "tel" | "search" | "email" | "url";
   enterkeyhint?: "enter" | "done" | "go" | "next" | "previous" | "search" | "send";
   contenteditable?: "true" | "false" | "plaintext-only";
   draggable?: "true" | "false";
-  popover?: boolean | "auto" | "manual" | "hint"; // hint は未対応：Safari（2026-10 時点）
-  writingsuggestions?: "true" | "false"; // 未対応：Firefox（2026-10 時点）
-  virtualkeyboardpolicy?: "auto" | "manual"; // 未対応：Firefox・Safari（2026-10 時点）
-  elementtiming?: string; // 未対応：Firefox・Safari（2026-10 時点）
+  popover?: boolean | "auto" | "manual" | "hint"; // `hint`は未対応: Safari（2026-10時点）
+  writingsuggestions?: "true" | "false"; // 未対応: Firefox（2026-10時点）
+  virtualkeyboardpolicy?: "auto" | "manual"; // 未対応: Firefox・Safari（2026-10時点）
+  elementtiming?: string; // 未対応: Firefox・Safari（2026-10時点）
   nonce?: string;
-  is?: string; // 未対応：Safari（2026-10 時点）
+  is?: string; // 未対応: Safari（2026-10時点）
   part?: string;
   exportparts?: string;
   slot?: string;
@@ -56,13 +57,13 @@ type Void = Global;
 type Target = "_blank" | "_self" | "_parent" | "_top";
 type ReferrerPolicy =
   | "no-referrer"
-  | "no-referrer-when-downgrade" // 未対応：Firefox・Safari（2026-10 時点）
+  | "no-referrer-when-downgrade" // 未対応: Firefox・Safari（2026-10時点）
   | "origin"
-  | "origin-when-cross-origin" // 未対応：Firefox・Safari（2026-10 時点）
+  | "origin-when-cross-origin" // 未対応: Firefox・Safari（2026-10時点）
   | "same-origin"
   | "strict-origin"
   | "strict-origin-when-cross-origin"
-  | "unsafe-url"; // 未対応：Firefox・Safari（2026-10 時点）
+  | "unsafe-url"; // 未対応: Firefox・Safari（2026-10時点）
 type FormMethod = "get" | "post" | "dialog";
 type FormEnctype = "application/x-www-form-urlencoded" | "multipart/form-data" | "text/plain";
 
@@ -152,8 +153,8 @@ type InputType =
   | "email"
   | "password"
   | "date"
-  | "month" // 未対応：Firefox・Safari（デスクトップ）（2026-10 時点）
-  | "week" // 未対応：Firefox・Safari（デスクトップ）（2026-10 時点）
+  | "month" // 未対応: Firefox・Safari（デスクトップ）（2026-10時点）
+  | "week" // 未対応: Firefox・Safari（デスクトップ）（2026-10時点）
   | "time"
   | "datetime-local"
   | "number"
@@ -192,7 +193,7 @@ export type HtmlElements = {
     href?: string;
     target?: Target;
     rel?: string;
-    ping?: string; // 一部対応：Firefox（2026-10 時点）
+    ping?: string; // 一部対応: Firefox（2026-10時点）
     download?: boolean | string;
     hreflang?: string;
     type?: string;
@@ -250,9 +251,9 @@ export type HtmlElements = {
       src?: string;
       width?: Num;
       height?: Num;
-      capture?: "user" | "environment"; // 未対応：Chrome・Firefox・Safari（デスクトップ）（2026-10 時点）
-      alpha?: boolean; // 未対応：Chrome・Firefox（2026-10 時点）
-      colorspace?: "limited-srgb" | "display-p3"; // 未対応：Chrome・Firefox（2026-10 時点）
+      capture?: "user" | "environment"; // 未対応: Chrome・Firefox・Safari（デスクトップ）（2026-10時点）
+      alpha?: boolean; // 未対応: Chrome・Firefox（2026-10時点）
+      colorspace?: "limited-srgb" | "display-p3"; // 未対応: Chrome・Firefox（2026-10時点）
     };
   button: Parent &
     FormControl &
@@ -274,7 +275,7 @@ export type HtmlElements = {
     FormControl & {
       required?: boolean;
       multiple?: boolean;
-      size?: Num; // 未対応：Safari（iOS）（2026-10 時点）
+      size?: Num; // 未対応: Safari（iOS）（2026-10時点）
       autocomplete?: Autocomplete;
     };
   option: Parent & {
@@ -285,7 +286,7 @@ export type HtmlElements = {
   };
   textarea: Global &
     FormControl & {
-      // 中身のテキストが初期値になる。タグを入れても HTML としては扱われない。
+      // 中身のテキストを初期値にする。タグを挿入した場合も、HTMLとしては処理されない。
       children?: string;
       required?: boolean;
       readonly?: boolean;
@@ -294,8 +295,8 @@ export type HtmlElements = {
       cols?: Num;
       minlength?: Num;
       maxlength?: Num;
-      wrap?: "soft" | "hard"; // hard は未対応：Firefox・Safari（2026-10 時点）
-      // webauthn は未対応：Firefox・Safari、new-password は未対応：Chrome・Safari（2026-10 時点）
+      wrap?: "soft" | "hard"; // `hard`は未対応: Firefox・Safari（2026-10時点）
+      // `webauthn`は未対応: Firefox・Safari、`new-password`は未対応: Chrome・Safari（2026-10時点）
       autocomplete?: Autocomplete;
       dirname?: string;
     };
@@ -309,6 +310,6 @@ export type HtmlElements = {
   summary: Parent;
   dialog: Parent & {
     open?: boolean;
-    closedby?: "any" | "closerequest" | "none"; // 未対応：Safari（2026-10 時点）
+    closedby?: "any" | "closerequest" | "none"; // 未対応: Safari（2026-10時点）
   };
 };

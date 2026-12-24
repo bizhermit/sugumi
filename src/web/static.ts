@@ -14,6 +14,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const VALID_NAME = /^[\w.-]+$/;
 
+// 配信する名前の内`.`で始まるものを列挙する。`.DS_Store`等を誤って公開しないよう、それ以外は読み込まない。
 const DOT_NAMES = new Set([".well-known"]);
 
 type StaticFile = {
@@ -27,7 +28,7 @@ function loadFiles(dir: string): Map<string, StaticFile> {
   try {
     entries = readdirSync(dir, { recursive: true, withFileTypes: true });
   } catch (err) {
-    throw new Error("static/ がありません。", { cause: err });
+    throw new Error("static/がありません。", { cause: err });
   }
 
   const result = new Map<string, StaticFile>();
@@ -36,16 +37,17 @@ function loadFiles(dir: string): Map<string, StaticFile> {
     const names = relative(dir, path).split(sep);
     if (names.some((name) => name.startsWith(".") && !DOT_NAMES.has(name))) continue;
     const pathname = `/${names.join("/")}`;
+    // シンボリックリンクは、次の`isFile()`が`false`を返却するため配信されない。配信されないことを検出可能にするためエラーにする。
     if (entry.isSymbolicLink()) {
-      throw new Error(`static${pathname} はシンボリックリンクなので配信できません。`);
+      throw new Error(`static${pathname}は配信できないシンボリックリンクです。`);
     }
     if (!entry.isFile()) continue;
     if (!names.every((name) => VALID_NAME.test(name))) {
-      throw new Error(`static${pathname} は URL に使えない文字を含みます。`);
+      throw new Error(`static${pathname}は、URLに使用できない文字を含みます。`);
     }
     const contentType = CONTENT_TYPES[extname(entry.name)];
     if (contentType == null) {
-      throw new Error(`static${pathname} は配信できない種類のファイルです。`);
+      throw new Error(`static${pathname}は、配信できない種類のファイルです。`);
     }
     const body = readFileSync(path);
     const hash = createHash("sha256").update(body).digest("hex").slice(0, 16);
@@ -56,17 +58,28 @@ function loadFiles(dir: string): Map<string, StaticFile> {
 
 const files = loadFiles(STATIC_DIR);
 
+/**
+ * `static/`のファイルを配信するURLのパス（`/favicon.ico`等）を全て返却する。
+ */
 export function staticPaths(): string[] {
   return [...files.keys()];
 }
 
+/**
+ * `static/`のファイルで応答する。内容が変更されていない場合は、304で応答する。
+ *
+ * @returns レスポンス。
+ *   - `url.pathname`に対応するファイルがない場合: `undefined`
+ *   - GET・HEAD以外の場合: 405のレスポンス
+ *   - 上記以外の場合: ファイルを配信するレスポンス
+ */
 export function serveStatic(req: Request, url: URL): Response | undefined {
   const found = files.get(url.pathname);
   if (found == null) return undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }
-  // URLにハッシュを付けられないため、内容を変えても古いものが残らないように毎回ETagで確かめる
+  // URLにハッシュを付与不可であるため、内容を変更した場合に古いものが保持されないように毎回ETagで確認する。
   const headers = new Headers({ "content-type": found.contentType, etag: found.etag, "cache-control": "no-cache" });
   if (req.headers.get("if-none-match") === found.etag) {
     return new Response(null, { status: 304, headers });

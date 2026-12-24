@@ -17,19 +17,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # テスト用DB。.devcontainer/compose.yamlのdb-testと同じロールとパスワード。
+      # テスト用DBには`.devcontainer/compose.yaml`の`db-test`と同じロールとパスワードで接続する。
       APP_TEST_DATABASE_URL: postgres://app:app@127.0.0.1:5432/app
       MIGRATE_TEST_DATABASE_URL: postgres://migrator:migrator@127.0.0.1:5432/app
     steps:
-      # actionsはタグではなくコミットで固定する。
-      # 更新時はコミットを取得して置き換える。
+      # アクションはタグではなく、コミットで固定する。
+      # 更新時はコミットを取得して置換する。
       # > gh api repos/<owner>/<repo>/git/ref/tags/<タグ> --jq .object.sha
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # .devcontainer/Dockerfile の NODE_VERSION、deploy/app/Dockerfile のイメージと揃える。
+          # `.devcontainer/Dockerfile`の`NODE_VERSION`、`deploy/app/Dockerfile`のイメージと一致させる。
           node-version: 26.13.0
           cache: npm
       - run: npm ci
@@ -40,7 +40,7 @@ jobs:
             -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=admin -e POSTGRES_DB=app \
             -e DB_APP_PASSWORD=app -e DB_MIGRATOR_PASSWORD=migrator \
             myapp/db:ci
-          # 初期化中は一時サーバーがソケットだけで応答するため、TCPで確かめる。
+          # 初期化中は一時サーバーがソケットのみで応答するためTCPで確認する。
           for i in $(seq 1 30); do
             if docker exec db-test pg_isready -h 127.0.0.1 -U admin -d app; then
               exit 0
@@ -69,7 +69,7 @@ jobs:
       - name: 各サーバーの証明書と設定を用意する
         working-directory: deploy/server
         run: |
-          # アプリのコンテナからDBへは、ランナーのアドレスを通して接続する。
+          # アプリのコンテナーからDBへは、ランナーのアドレスを経由して接続する。
           address=$(hostname -I | awk '{print $1}')
 
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=ci-db-ca" -keyout ca.key -out ca.crt
@@ -84,11 +84,11 @@ jobs:
             -addext "subjectAltName=DNS:app.test" -keyout lb/certs/privkey.pem -out lb/certs/fullchain.pem
           echo "server 127.0.0.1:3000;" > lb/upstream/servers.conf
 
-          # パスワードはCIの中だけで使用する。
+          # パスワードはCIの中のみで使用する。
           printf 'DB_LISTEN_ADDRESS=%s\nDB_ADMIN_PASSWORD=ci\nDB_APP_PASSWORD=ci\n' "$address" > db/.env
           printf 'DB_HOST=%s\nDB_APP_PASSWORD=ci\n' "$address" > app/.env
           printf 'NGINX_SERVER_NAME=app.test\n' > lb/.env
-      - name: DBサーバーを起動し、マイグレーションを実行する
+      - name: DBサーバーを起動して、マイグレーションを実行する
         working-directory: deploy/server/db
         run: |
           docker compose up -d --wait
@@ -96,7 +96,7 @@ jobs:
       - name: アプリサーバーを起動する
         working-directory: deploy/server/app
         run: docker compose up -d
-      - name: ロードバランサーを起動し、HTTPSでヘルスチェックに応答することを確認する
+      - name: ロードバランサーを起動して、HTTPSでヘルスチェックに応答することを確認する
         working-directory: deploy/server/lb
         run: |
           docker compose up -d
@@ -115,7 +115,7 @@ jobs:
           for server in db app lb; do
             docker compose -f "$server/compose.yaml" logs || true
           done
-      - name: コンテナを停止および削除する
+      - name: コンテナーを停止および削除する
         if: always()
         working-directory: deploy/server
         run: |

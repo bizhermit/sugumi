@@ -27,7 +27,7 @@ export class UnionSchema<T extends Members, const O extends CommonOptions<any> =
     const { onUnknownKeys } = ctx;
 
     for (const member of this.members) {
-      // 合わなかった候補が見つけた未知の項目は、呼び出し側に渡さない。合った候補には定義されている項目かもしれないため。
+      // 適合しなかった候補が検出した未知の項目は、呼び出し側に返却しない。適合した候補では、定義済みの項目の可能性があるため。
       const pending: Parameters<UnknownKeysHandler>[] = [];
       const memberCtx: ParseContext =
         onUnknownKeys == null ? ctx : { ...ctx, onUnknownKeys: (...args) => void pending.push(args) };
@@ -46,6 +46,10 @@ export class UnionSchema<T extends Members, const O extends CommonOptions<any> =
   }
 }
 
+/**
+ * `members`のいずれかに適合する値を許容するスキーマを生成する。
+ * 先頭から順に検証して、最初に適合したスキーマの出力を返却する。どれにも適合しない場合は、全てのスキーマのissueを付与して失敗にする。
+ */
 export function $union<T extends Members, const O extends CommonOptions<any> = {}>(
   members: T,
   options: O & CommonOptions<UnionOutput<T>> = {} as O,

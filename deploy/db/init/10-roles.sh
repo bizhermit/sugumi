@@ -1,14 +1,14 @@
 #!/bin/sh
-# アプリが使用するDBユーザーとスキーマappを作る。
-# - migrator: スキーマとテーブルを持ち、マイグレーション（db/migrate.ts）を実行する。
-# - app: アプリが接続するユーザー。テーブルの読み書きだけができ、テーブルや関数を作ったり消したりできない。
-#   アプリを乗っ取られても、データの読み書きより先へ進めないようにするため。
-# 管理者（POSTGRES_USER）はDBの運用にだけ使い、アプリからは接続しない。
+# アプリが使用するDBユーザーとスキーマ`app`を作成する。
+# - `migrator`: スキーマとテーブルを所有する。マイグレーション（`db/migrate.ts`）を実行する。
+# - `app`: アプリが接続する。データの読み書きのみ可能。
+#   → アプリを乗っ取られた場合も、データの読み書き以外を実行不可にするため。
+# 管理者（`POSTGRES_USER`）はDBの運用にのみ使用する。アプリからは接続しない。
 #
-# パスワードは、POSTGRES_PASSWORDと同じく、環境変数か、<環境変数名>_FILEに指定したファイルで渡す。
-# - app: DB_APP_PASSWORD（必須）
-# - migrator: DB_MIGRATOR_PASSWORD（任意）。指定しないと、パスワードでは接続できないユーザーになる。
-# このスクリプトは再実行されないため、パスワードを後から変えるときは管理者でALTER ROLE ... PASSWORDを実行する。
+# パスワードは`POSTGRES_PASSWORD`と同様に環境変数か、`<環境変数名>_FILE`に指定したファイルで設定する。
+# - `app`: `DB_APP_PASSWORD`（必須）
+# - `migrator`: `DB_MIGRATOR_PASSWORD`（任意）。指定しない場合はパスワードでは接続不可のユーザーとして作成する。
+# このスクリプトは再実行されないためパスワードを後から変更する場合は、管理者で`ALTER ROLE ... PASSWORD`を実行する。
 set -eu
 
 read_password() {
@@ -27,7 +27,8 @@ if [ -z "$app_password" ]; then
   exit 1
 fi
 
-# パスワードはpsqlの変数で渡し、:'...'でSQLのリテラルとしてクォートさせる。
+# パスワードに「'」等が含まれている場合も、SQLの構文として解釈されないよう`psql`の変数（`-v`）で指定する。
+# SQLの中で「:'変数名'」と記述した場合は、`psql`が値を文字列リテラルとしてクォートして挿入する。
 psql -v ON_ERROR_STOP=1 -v app_password="$app_password" -v migrator_password="$migrator_password" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 CREATE ROLE migrator LOGIN;
@@ -37,7 +38,7 @@ ALTER ROLE migrator PASSWORD :'migrator_password';
 \endif
 CREATE ROLE app LOGIN PASSWORD :'app_password';
 
--- 既定ではどのユーザーもすべてのDBに接続でき、publicスキーマに一時テーブルを作れる。
+-- 既定ではどのユーザーも全てのDBに接続可能で、接続したDBに一時テーブルを作成可能。
 REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"DBNAME" TO app;
@@ -45,7 +46,7 @@ GRANT CONNECT, CREATE ON DATABASE :"DBNAME" TO migrator;
 
 CREATE SCHEMA app AUTHORIZATION migrator;
 GRANT USAGE ON SCHEMA app TO app;
--- migratorがこれから作るテーブルとシーケンスを、appが読み書きできるようにする。
+-- `migrator`がこれから作成するテーブルとシーケンスを`app`が読み書き可能にする。
 ALTER DEFAULT PRIVILEGES FOR ROLE migrator GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app;
 ALTER DEFAULT PRIVILEGES FOR ROLE migrator GRANT USAGE, SELECT ON SEQUENCES TO app;
 

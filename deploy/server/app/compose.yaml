@@ -2,11 +2,11 @@ name: myapp-app
 
 services:
   app:
-    image: ${IMAGE_PREFIX:-myapp}/app:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください}
+    image: ${IMAGE_PREFIX:-myapp}/app:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください。}
     restart: unless-stopped
     environment:
       APP_TIMEZONE: ${APP_TIMEZONE:-}
-      APP_DATABASE_URL: postgres://app@${DB_HOST:?.envにDB_HOSTを設定してください}:5432/app?sslmode=verify-full&sslrootcert=/run/secrets/db_ca_cert
+      APP_DATABASE_URL: postgres://app@${DB_HOST:?.envにDB_HOSTを設定してください。}:5432/app?sslmode=verify-full&sslrootcert=/run/secrets/db_ca_cert
       APP_DATABASE_PASSWORD_FILE: /run/secrets/db_app_password
       APP_TRUST_PROXY: "true"
       APP_KEEP_ALIVE_TIMEOUT_SECONDS: ${APP_KEEP_ALIVE_TIMEOUT_SECONDS:-}
@@ -22,10 +22,10 @@ services:
       - db_app_password
       - db_ca_cert
     ports:
-      # APP_TRUST_PROXYがtrueのため、ロードバランサー以外から届くアドレスで待ち受けると、X-Forwarded-Forで接続元を偽れる。
+      # `APP_TRUST_PROXY`が`true`であるためロードバランサー以外から到達可能なアドレスで待ち受けた場合は、X-Forwarded-Forで接続元を偽装可能。
       - ${APP_LISTEN_ADDRESS:-127.0.0.1}:3000:3000
 
-# 環境変数で渡すとdocker inspectなどで見えるため、ファイルにして/run/secrets/に置く。
+# 環境変数で指定した場合は`docker inspect`等で参照可能なため、ファイルにして`/run/secrets/`に配置する。
 secrets:
   db_app_password:
     environment: DB_APP_PASSWORD

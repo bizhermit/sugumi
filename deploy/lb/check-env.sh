@@ -1,6 +1,6 @@
 #!/bin/sh
-# nginxのイメージが起動時に実行する（/docker-entrypoint.d/）。失敗すると起動しない。
-# nginxがエラーにせず、意図と違う設定のまま起動してしまう値を止める。
+# nginxのイメージが起動時に実行する（`/docker-entrypoint.d/`）。失敗した場合は起動しない。
+# nginxがエラーにせず意図と異なる設定のまま起動する値を拒否する。
 set -eu
 
 require_positive_integer() {
@@ -12,13 +12,13 @@ require_positive_integer() {
   esac
 }
 
-# ないと、テンプレートの${NGINX_SERVER_NAME}が置き換わらずに残り、どのホスト名も受け付けないまま起動する。
+# ない場合はテンプレートの`${NGINX_SERVER_NAME}`が置換されず、どのホスト名も許可しないまま起動する。
 if [ -z "${NGINX_SERVER_NAME:-}" ]; then
   echo "NGINX_SERVER_NAMEを指定してください。" >&2
   exit 1
 fi
 
-# 0だと、nginxはリクエストボディの大きさを制限しない。
+# 0の場合はnginxがリクエストボディの大きさを制限しない。
 require_positive_integer NGINX_MAX_BODY_BYTES
-# 0だと、nginxはアプリの応答を待たず、すべてのリクエストに504を返す。
+# 0の場合はnginxがアプリの応答を待機せずに、全てのリクエストに504で応答する。
 require_positive_integer NGINX_PROXY_READ_TIMEOUT_SECONDS

@@ -9,7 +9,7 @@ export interface Logger {
   warn(message: string, fields?: LogFields): void;
   error(message: string, fields?: LogFields): void;
   /**
-   * 指定したフィールドを以降のすべてのレコードに含めるロガーを作成する
+   * 指定したフィールドを以降の全てのレコードに追加するロガーを生成する。
    *
    * ```
    * const child = logger.child({ requestId: 123 });
@@ -25,8 +25,8 @@ export interface Logger {
 export interface LoggerOptions {
   readonly level: LogLevel;
   /**
-   * - json: 本番用（docker logs/CloudWatch Logsでフィールド検索可能な形式で出力する）
-   * - pretty: 開発用
+   * - `json`: 本番用に`docker logs`やCloudWatch Logsでフィールドを検索可能な形式で出力する。
+   * - `pretty`: 開発用
    */
   readonly format: LogFormat;
   readonly write?: (line: string) => void;
@@ -144,6 +144,16 @@ function renderPretty(time: Date, level: LogLevel, message: string, fields: LogF
   return stacks.length === 0 ? line : `${line}\n${stacks.join("\n")}`;
 }
 
+/**
+ * ロガーを生成する。
+ * `options.level`より低いレベルのレコードは出力しない。
+ * 名前が`time`・`level`・`msg`のフィールドは、レコード自身の値と重複するため出力しない。
+ *
+ * @param options.write 1レコード分の文字列の出力先。
+ *   省略した場合は標準出力に1行ずつ出力する。
+ * @param options.now レコードに付与する時刻の取得元。
+ *   省略した場合は現在時刻を使用する。
+ */
 export function createLogger(options: LoggerOptions): Logger {
   const threshold = LOG_LEVEL_ORDER[options.level];
   const write = options.write ?? ((line: string) => process.stdout.write(`${line}\n`));

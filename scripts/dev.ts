@@ -23,7 +23,7 @@ if (!build()) {
 
 const server = spawn("node", ["--watch-path=dist", "--watch-path=static", "dist/src/main.js"], { stdio: "inherit" });
 
-// 保存は短い間隔で複数のイベントを出すため、少し待ってからまとめてビルドする。
+// 保存は短い間隔で複数のイベントを発生させるため、少し待機してから一括でビルドする。
 let timer: NodeJS.Timeout | undefined;
 let building = false;
 let pending = false;

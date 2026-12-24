@@ -10,6 +10,13 @@ type Props = {
   readonly name?: string;
 } & HtmlElements["div"];
 
+/**
+ * `issues`の内`path`が`name`と一致するものをメッセージにして表示する。該当がない場合も欄（空の`div`）は出力する。
+ *
+ * @param props.name 入力欄の名前。
+ *   入れ子の項目は`.`で連結する。
+ *   省略した場合はどの入力欄にも属さない（`path`が空の）issueを表示する。
+ */
 export function FormMessages({ req, issues, name = "", className, ...props }: Props): Html | null {
   const msgs = issues?.filter((issue) => issue.path.join(".") === name);
   const { $t } = i18nSlot.get(req);

@@ -9,7 +9,7 @@ const logger = createLogger({
   level: "error",
   format: "json",
   write: () => {
-    // テストのため出力しない
+    // テストであるため出力しない。
   },
 });
 
@@ -24,7 +24,7 @@ function listen(server: Server): Promise<string> {
 }
 
 describe("shutdown", () => {
-  it("処理中のリクエストが終わるのを待ってからDBを切断し、0を返す", async () => {
+  it("処理中のリクエストが完了するまで待機してから、DBを切断して0を返却する", async () => {
     const events: string[] = [];
     const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
     const server = createServer((_req, res) => {
@@ -51,7 +51,7 @@ describe("shutdown", () => {
     await assert.rejects(fetch(baseUrl));
   });
 
-  it("サーバーが起動していなくてもDBは切断し、1を返す", async () => {
+  it("サーバーが起動していない場合も、DBは切断して1を返却する", async () => {
     let ended = false;
     const recordingDb = {
       end: () => {
@@ -64,7 +64,7 @@ describe("shutdown", () => {
     assert.equal(exitCode, 1);
   });
 
-  it("DBの切断に失敗したら1を返す", async () => {
+  it("DBの切断に失敗した場合は1を返却する", async () => {
     const server = createServer();
     const stopServer = createServerStopper(server);
     await listen(server);
@@ -90,9 +90,9 @@ function canConnect(baseUrl: string): Promise<boolean> {
   });
 }
 
-// 停止が接続を閉じなければ、テストはkeepAliveTimeoutが過ぎるまで終わらない。
+// 停止が接続を切断しない場合は、`keepAliveTimeout`が経過するまでテストが終了しない。
 describe("createServerStopper", { timeout: 10_000 }, () => {
-  it("停止を始める前は、応答を終えた接続を閉じない", async () => {
+  it("停止を開始する前は、応答が完了した接続を切断しない", async () => {
     const server = createServer((_req, res) => res.end("ok"));
     const stopServer = createServerStopper(server);
     const baseUrl = await listen(server);
@@ -115,7 +115,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
     }
   });
 
-  it("待機中のkeep-alive接続は、すぐに閉じる", async () => {
+  it("待機中のkeep-alive接続は直ちに切断する", async () => {
     const server = createServer({ keepAliveTimeout: 60_000 }, (_req, res) => res.end("ok"));
     const stopServer = createServerStopper(server);
     const baseUrl = await listen(server);
@@ -124,7 +124,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
     await stopServer();
   });
 
-  it("処理中だったkeep-alive接続は、応答を送り終えたら閉じる", async () => {
+  it("処理中だったkeep-alive接続は、応答の送信が完了してから切断する", async () => {
     const { promise: started, resolve: markStarted } = Promise.withResolvers<void>();
     const server = createServer({ keepAliveTimeout: 60_000 }, (_req, res) => {
       markStarted();
@@ -138,7 +138,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
     assert.equal(await (await inFlight).text(), "ok");
   });
 
-  it("リクエストを受信している途中だった接続は、応答を送り終えたら閉じる", async () => {
+  it("リクエストを受信している途中だった接続は、応答の送信が完了してから切断する", async () => {
     const server = createServer({ keepAliveTimeout: 60_000 }, (_req, res) => res.end("ok"));
     const stopServer = createServerStopper(server);
     const baseUrl = await listen(server);
@@ -149,7 +149,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
     socket.on("data", (chunk) => {
       received += chunk.toString("latin1");
     });
-    // サーバーがリクエストの前半を受け取るのを待つ。
+    // サーバーがリクエストの前半を受信するまで待機する。
     await new Promise((resolve) => setTimeout(resolve, 50));
     const stopped = stopServer();
     socket.write("\r\n");
@@ -160,7 +160,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
   });
 
   describe("送信途中の応答がある場合", () => {
-    // 受信を止めたクライアントにソケットのバッファに収まらない大きさを送り、送信途中の状態を作る。
+    // 受信を停止したクライアントにソケットのバッファーに収まらない大きさを送信し、送信途中の状態にする。
     const SIZE = 16 * 1024 * 1024;
 
     async function startSending(): Promise<{
@@ -189,7 +189,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
       return { baseUrl, stopServer, response: await ended, socket, receivedBytes: () => bytes };
     }
 
-    it("最後まで送ってから接続を閉じる", async () => {
+    it("最後まで送信してから接続を切断する", async () => {
       const { stopServer, response, socket, receivedBytes } = await startSending();
       assert.equal(response.writableEnded, true);
       assert.equal(response.writableFinished, false);
@@ -200,7 +200,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
       assert.ok(receivedBytes() >= SIZE, `受信: ${receivedBytes()}バイト`);
     });
 
-    it("停止を始めた時点で、新しい接続を受け付けなくなる", async () => {
+    it("停止を開始した時点で新しい接続の受付を停止する", async () => {
       const { baseUrl, stopServer, socket } = await startSending();
       assert.equal(await canConnect(baseUrl), true);
       const stopped = stopServer();
@@ -209,7 +209,7 @@ describe("createServerStopper", { timeout: 10_000 }, () => {
       await stopped;
     });
 
-    it("待機中の接続も、送り終えたときに閉じる", async () => {
+    it("待機中の接続も送信が完了したときに切断する", async () => {
       const { baseUrl, stopServer, socket } = await startSending();
       const idle = connect(Number(new URL(baseUrl).port), "127.0.0.1");
       await new Promise((resolve) => idle.on("connect", resolve));

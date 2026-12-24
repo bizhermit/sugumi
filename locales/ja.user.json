@@ -13,9 +13,9 @@
   "password.confirm": "新しいパスワード（確認）",
   "password.submit": "変更",
   "password.done": "パスワードを変更しました。",
-  "password.mismatch": "新しいパスワードと一致しません",
-  "password.wrong": "現在のパスワードが違います",
-  "password.wrong_locked": "現在のパスワードが違います。間違いが続いたため、アカウントをロックしました",
-  "password.locked": "アカウントがロックされています。しばらくしてからやり直してください",
-  "password.same": "現在のパスワードと違うものを入力してください"
+  "password.mismatch": "新しいパスワードと一致しません。",
+  "password.wrong": "現在のパスワードが違います。",
+  "password.wrong_locked": "現在のパスワードが違います。間違いが続いたため、アカウントをロックしました。",
+  "password.locked": "アカウントがロックされています。しばらくしてからやり直してください。",
+  "password.same": "現在のパスワードと違うものを入力してください。"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 読み込み済みのタグに切り替える。compose.yamlと同じディレクトリに置いて実行する。
+# 読み込み済みのタグに切り替える。`compose.yaml`と同じディレクトリに配置して実行する。
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,7 +10,7 @@ ask() {
   [ "$answer" = y ] || [ "$answer" = Y ]
 }
 
-# タグ$1でcompose.yamlが使用するイメージを、1行に1つ出力する。
+# タグ`$1`で`compose.yaml`が使用するイメージを1行に1つ出力する。
 images() {
   IMAGE_TAG="$1" docker compose --profile '*' config --images
 }
@@ -21,7 +21,8 @@ loaded() {
   docker image inspect "${list[@]}" > /dev/null 2>&1
 }
 
-# タグの候補は、1つ目のイメージのタグから拾う。
+# --- タグの選択 ---
+# タグの候補は1つ目のイメージのタグから取得する。
 first=$(images check | head -n 1)
 repository=${first%:check}
 
@@ -34,11 +35,11 @@ for tag in $(docker images "$repository" --format '{{.Tag}}'); do
   tags+=("$tag")
 done
 if [ ${#tags[@]} -eq 0 ]; then
-  echo "切り替えられるタグはありません。"
+  echo "切り替え可能なタグはありません。"
   exit 0
 fi
 
-echo "切り替えるタグを番号で選んでください（現在: ${current:-（なし）}）: "
+echo "切り替えるタグを番号で選択してください（現在: ${current:-（なし）}）:"
 select tag in "${tags[@]}"; do
   [ -n "$tag" ] && break
 done
@@ -46,6 +47,7 @@ if [ -z "${tag:-}" ]; then
   exit 1
 fi
 
+# --- `IMAGE_TAG`の変更 ---
 if ! ask "IMAGE_TAGを「${current:-（なし）}」から「$tag」に変更します。よろしいですか？"; then
   exit 0
 fi
@@ -60,7 +62,8 @@ else
 fi
 echo "IMAGE_TAGを「$tag」に変更しました。"
 
-if ask "コンテナを起動しますか？"; then
+# --- コンテナーの起動 ---
+if ask "コンテナーを起動しますか？"; then
   docker compose up -d
   docker compose ps
 fi

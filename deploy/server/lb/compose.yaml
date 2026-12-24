@@ -2,20 +2,20 @@ name: myapp-lb
 
 services:
   lb:
-    image: ${IMAGE_PREFIX:-myapp}/lb:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください}
+    image: ${IMAGE_PREFIX:-myapp}/lb:${IMAGE_TAG:?.envにIMAGE_TAGを設定してください。}
     restart: unless-stopped
-    # 利用者の本当の接続元を見るため、ホストのネットワークで動かす。
-    # ポートを公開する形では、環境によって接続元がDockerのゲートウェイのアドレスになり、全員が同じ接続元に見える。
+    # 利用者の本当の接続元を取得するため、ホストのネットワークで稼働させる。
+    # ポートを公開する形では環境によって接続元がDockerのゲートウェイのアドレスに変換されるため、全員が同じ接続元に見える。
     network_mode: host
     environment:
-      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:?.envにNGINX_SERVER_NAMEを設定してください}
+      NGINX_SERVER_NAME: ${NGINX_SERVER_NAME:?.envにNGINX_SERVER_NAMEを設定してください。}
       NGINX_KEEP_ALIVE_TIMEOUT_SECONDS: ${NGINX_KEEP_ALIVE_TIMEOUT_SECONDS:-60}
-      # 既定は、アプリの既定の上限（src/web/form.tsのDEFAULT_MAX_BODY_BYTES）と同じ値。
+      # 既定はアプリの既定の上限（`src/web/form.ts`の`DEFAULT_MAX_BODY_BYTES`）と同じ値。
       NGINX_MAX_BODY_BYTES: ${NGINX_MAX_BODY_BYTES:-1048576}
-      # 既定は、アプリがDBを待つ時間（src/lib/db.tsの接続待ち5秒とクエリの上限30秒の合計）より長い値。
+      # 既定はアプリがDBの応答を待機する時間（`src/lib/db.ts`の接続の待機5秒とクエリの上限30秒の合計）より長い値。
       NGINX_PROXY_READ_TIMEOUT_SECONDS: ${NGINX_PROXY_READ_TIMEOUT_SECONDS:-60}
     volumes:
-      # ファイルではなくディレクトリをマウントする。
-      # ファイルだけだと、作り直して保存するエディターで書き換えたときに、古いファイルを読み続ける。
+      # ファイルではなく、ディレクトリをマウントする。
+      # ファイルのみの場合は再作成して保存するエディターで変更したときに、古いファイルの読み込みを継続する。
       - ./upstream:/etc/nginx/upstream:ro
       - ./certs:/etc/nginx/certs:ro
