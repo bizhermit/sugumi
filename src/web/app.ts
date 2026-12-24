@@ -170,7 +170,7 @@ async function handle(routes: RouteMap, app: AppContext, req: IncomingMessage, r
   }
 
   // --- アクセスログ ---
-  logger.info("リクエストを処理しました。", {
+  logger.record("access", "リクエストを処理しました。", {
     ...requestFields,
     status: response.status,
     durationMs: Math.round((performance.now() - start) * 10) / 10,

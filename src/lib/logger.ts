@@ -3,20 +3,32 @@ import type { LogFormat, LogLevel } from "./config.ts";
 
 export type LogFields = Readonly<Record<string, unknown>>;
 
+/**
+ * レコードの種別。
+ * - `app`: 障害や異常の調査に使用する記録
+ * - `access`: リクエストごとの記録
+ * - `audit`: 誰が何を実行したかの証跡
+ */
+export type LogType = "app" | "access" | "audit";
+
 export interface Logger {
   debug(message: string, fields?: LogFields): void;
   info(message: string, fields?: LogFields): void;
   warn(message: string, fields?: LogFields): void;
   error(message: string, fields?: LogFields): void;
   /**
+   * レベルを持たない種別のレコードを出力する。
+   */
+  record(type: Exclude<LogType, "app">, message: string, fields?: LogFields): void;
+  /**
    * 指定したフィールドを以降の全てのレコードに追加するロガーを生成する。
    *
    * ```
    * const child = logger.child({ requestId: 123 });
    * child.info("ログアウト", { action: "logout" });
-   * // [INFO ] 12:34:56.123 ログアウト
-   * //                      - requestId: 123
-   * //                      - action: 'logout'
+   * // [INFO  ] 12:34:56.123 ログアウト
+   * //                       - requestId: 123
+   * //                       - action: 'logout'
    * ```
    */
   child(fields: LogFields): Logger;
@@ -32,6 +44,11 @@ export interface LoggerOptions {
   readonly write?: (line: string) => void;
   readonly now?: () => Date;
 }
+
+/**
+ * レコードの種別と、種別が`app`の場合のレベル。
+ */
+type RecordKind = { readonly type: "app"; readonly level: LogLevel } | { readonly type: Exclude<LogType, "app"> };
 
 interface SerializedError {
   name: string;
@@ -49,10 +66,13 @@ const LOG_LEVEL_ORDER = Object.freeze({
 
 const TIME_NAME = "time";
 const LEVEL_NAME = "level";
+const TYPE_NAME = "type";
 const MESSAGE_NAME = "msg";
-const RESERVED_KEYS = new Set([TIME_NAME, LEVEL_NAME, MESSAGE_NAME]);
+const RESERVED_KEYS = new Set([TIME_NAME, LEVEL_NAME, TYPE_NAME, MESSAGE_NAME]);
 
-const LOG_STACK_INDENT = " ".repeat("[LEVEL] HH:MM:SS.mmm ".length);
+// レベルと種別の名前のうち、最長の`access`の文字数。
+const PRETTY_LABEL_WIDTH = 6;
+const LOG_STACK_INDENT = " ".repeat("[LABEL ] HH:MM:SS.mmm ".length);
 const PRETTY_CONTENT_LINE_PREFIX = `\n${LOG_STACK_INDENT}- `;
 
 function serializeError(error: Error, depth = 0): SerializedError {
@@ -83,12 +103,14 @@ function jsonReplacer(_key: string, value: unknown) {
   return value;
 }
 
-function renderJson(time: Date, logLevel: LogLevel, message: string, fields: LogFields): string {
-  const record: Record<string, unknown> = {
+function renderJson(time: Date, kind: RecordKind, message: string, fields: LogFields): string {
+  const fixed: Record<string, unknown> = {
     [TIME_NAME]: time.toISOString(),
-    [LEVEL_NAME]: logLevel,
+    ...(kind.type === "app" ? { [LEVEL_NAME]: kind.level } : {}),
+    [TYPE_NAME]: kind.type,
     [MESSAGE_NAME]: message,
   };
+  const record = { ...fixed };
   for (const [key, value] of Object.entries(fields)) {
     if (!RESERVED_KEYS.has(key)) {
       record[key] = value;
@@ -98,12 +120,7 @@ function renderJson(time: Date, logLevel: LogLevel, message: string, fields: Log
     return JSON.stringify(record, jsonReplacer);
   } catch (err) {
     const reason = err instanceof Error ? err.message : "unknown";
-    return JSON.stringify({
-      [TIME_NAME]: record[TIME_NAME],
-      [LEVEL_NAME]: record[LEVEL_NAME],
-      [MESSAGE_NAME]: record[MESSAGE_NAME],
-      logError: reason,
-    });
+    return JSON.stringify({ ...fixed, logError: reason });
   }
 }
 
@@ -126,7 +143,7 @@ function formatStack(error: Error, depth = 0): string {
   return stack;
 }
 
-function renderPretty(time: Date, level: LogLevel, message: string, fields: LogFields): string {
+function renderPretty(time: Date, kind: RecordKind, message: string, fields: LogFields): string {
   const parts: string[] = [];
   const stacks: string[] = [];
   for (const [key, value] of Object.entries(fields)) {
@@ -138,7 +155,12 @@ function renderPretty(time: Date, level: LogLevel, message: string, fields: LogF
       parts.push(`${key}: ${inspect(value, { depth: 4, breakLength: Infinity })}`);
     }
   }
-  const head = `[${level.toUpperCase().padEnd(5)}] ${formatLocalTime(time)} ${message}`;
+  // 種別をレベルと見分けるために、括弧の形と大文字・小文字を変更する。
+  const label =
+    kind.type === "app"
+      ? `[${kind.level.toUpperCase().padEnd(PRETTY_LABEL_WIDTH)}]`
+      : `(${kind.type.padEnd(PRETTY_LABEL_WIDTH)})`;
+  const head = `${label} ${formatLocalTime(time)} ${message}`;
   const line =
     parts.length === 0 ? head : `${head}${PRETTY_CONTENT_LINE_PREFIX}${parts.join(PRETTY_CONTENT_LINE_PREFIX)}`;
   return stacks.length === 0 ? line : `${line}\n${stacks.join("\n")}`;
@@ -146,8 +168,11 @@ function renderPretty(time: Date, level: LogLevel, message: string, fields: LogF
 
 /**
  * ロガーを生成する。
- * `options.level`より低いレベルのレコードは出力しない。
- * 名前が`time`・`level`・`msg`のフィールドは、レコード自身の値と重複するため出力しない。
+ * - `debug()`・`info()`・`warn()`・`error()`: 種別が`app`のレコードを出力する。
+ *   `options.level`より低いレベルのレコードは出力しない。
+ * - `record()`: 指定した種別のレコードを、`options.level`に関係なく出力する。
+ *
+ * 名前が`time`・`level`・`type`・`msg`のフィールドは、レコード自身の値と重複するため出力しない。
  *
  * @param options.write 1レコード分の文字列の出力先。
  *   省略した場合は標準出力に1行ずつ出力する。
@@ -161,15 +186,20 @@ export function createLogger(options: LoggerOptions): Logger {
   const render = options.format === "json" ? renderJson : renderPretty;
 
   function build(bound: LogFields): Logger {
+    const output = (kind: RecordKind, message: string, fields?: LogFields) => {
+      write(render(now(), kind, message, { ...bound, ...fields }));
+    };
     const log = (level: LogLevel, message: string, fields?: LogFields) => {
       if (LOG_LEVEL_ORDER[level] < threshold) return;
-      write(render(now(), level, message, { ...bound, ...fields }));
+      output({ type: "app", level }, message, fields);
     };
     return {
       debug: (message, fields) => log("debug", message, fields),
       info: (message, fields) => log("info", message, fields),
       warn: (message, fields) => log("warn", message, fields),
       error: (message, fields) => log("error", message, fields),
+      // レベルの設定で証跡が欠落しないよう、レベルによる抑制の対象にしない。
+      record: (type, message, fields) => output({ type }, message, fields),
       child: (fields) => build({ ...bound, ...fields }),
     } satisfies Logger;
   }

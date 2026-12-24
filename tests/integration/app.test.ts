@@ -391,16 +391,17 @@ describe("`createApp`: 不正なリクエストURL", () => {
     assert.ok(lines.every((line) => !line.includes("\n")));
 
     assert.equal(warning?.["level"], "warn");
+    assert.equal(warning["type"], "app");
     assert.equal(warning["msg"], "リクエストURLが不正です。");
     assert.equal(warning["url"], target);
     assert.equal(warning["status"], 400);
 
-    assert.equal(access?.["level"], "info");
+    assert.equal(access?.["type"], "access");
     assert.equal(access["msg"], "リクエストを処理しました。");
     assert.equal(access["url"], target);
     assert.equal(access["status"], 400);
     assert.equal(access["requestId"], warning["requestId"]);
-    assert.ok(!("path" in access) && !("query" in access));
+    assert.ok(!("level" in access) && !("path" in access) && !("query" in access));
   });
 
   it("ログに出力するURLは、1024文字で切り詰める", async () => {

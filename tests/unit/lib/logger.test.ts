@@ -34,9 +34,20 @@ describe("createLogger (json)", () => {
     assert.deepEqual(parseLine(lines[0]), {
       time: "2026-11-02T01:02:03.456Z",
       level: "info",
+      type: "app",
       msg: "起動",
       port: 3000,
     });
+  });
+
+  it("`record`は、指定した種別のレコードを`level`なしで出力する", () => {
+    const { logger, lines } = capture();
+    logger.record("access", "応答", { status: 200 });
+    logger.record("audit", "ログイン");
+    assert.deepEqual(lines.map(parseLine), [
+      { time: "2026-11-02T01:02:03.456Z", type: "access", msg: "応答", status: 200 },
+      { time: "2026-11-02T01:02:03.456Z", type: "audit", msg: "ログイン" },
+    ]);
   });
 
   it("指定されたログレベル未満のレコードを出力しない", () => {
@@ -51,6 +62,12 @@ describe("createLogger (json)", () => {
     );
   });
 
+  it("`record`のレコードは、ログレベルに関係なく出力する", () => {
+    const { logger, lines } = capture({ level: "error" });
+    logger.record("access", "応答");
+    assert.equal(parseLine(lines[0]).type, "access");
+  });
+
   it("`child`のフィールドは以降のレコードに含まれ、呼び出し側のフィールドを優先する", () => {
     const { logger, lines } = capture();
     const child = logger.child({ requestId: "r1", user: "a" });
@@ -60,13 +77,26 @@ describe("createLogger (json)", () => {
     assert.equal(record.user, "b");
   });
 
+  it("`child`のフィールドは、`record`のレコードにも含まれる", () => {
+    const { logger, lines } = capture();
+    logger.child({ requestId: "r1" }).record("access", "応答");
+    assert.equal(parseLine(lines[0]).requestId, "r1");
+  });
+
   it("固定フィールドは上書き不可", () => {
     const { logger, lines } = capture();
-    logger.info("x", { time: "t", level: "fatal", msg: "y" });
+    logger.info("x", { time: "t", level: "fatal", type: "audit", msg: "y" });
     const record = parseLine(lines[0]);
     assert.equal(record.time, "2026-11-02T01:02:03.456Z");
     assert.equal(record.level, "info");
+    assert.equal(record.type, "app");
     assert.equal(record.msg, "x");
+  });
+
+  it("`record`のレコードには、フィールドで`level`を追加不可", () => {
+    const { logger, lines } = capture();
+    logger.record("access", "x", { level: "info", type: "app" });
+    assert.deepEqual(parseLine(lines[0]), { time: "2026-11-02T01:02:03.456Z", type: "access", msg: "x" });
   });
 
   it("`Error`オブジェクトの展開", () => {
@@ -93,6 +123,8 @@ describe("createLogger (json)", () => {
     logger.info("circular", { circular });
     assert.equal(parseLine(lines[0]).n, "10");
     const fallback = parseLine(lines[1]);
+    assert.equal(fallback.level, "info");
+    assert.equal(fallback.type, "app");
     assert.equal(fallback.msg, "circular");
     assert.equal(typeof fallback.logError, "string");
   });
@@ -104,8 +136,18 @@ describe("createLogger (pretty)", () => {
     logger.warn("注意");
     assert.equal(lines.length, 1);
     const [head = "", ...rest] = (lines[0] ?? "").split("\n");
-    assert.match(head, /^\[WARN \] \d{2}:\d{2}:\d{2}\.456 注意$/);
+    assert.match(head, /^\[WARN  \] \d{2}:\d{2}:\d{2}\.456 注意$/);
     assert.equal(rest[0], undefined);
+  });
+
+  it("`record`のレコードは、レベルの位置に種別を丸括弧で出力する", () => {
+    const { logger, lines } = capture({ format: "pretty" });
+    logger.record("access", "応答", { status: 200 });
+    logger.record("audit", "ログイン");
+    const [head = "", ...rest] = (lines[0] ?? "").split("\n");
+    assert.match(head, /^\(access\) \d{2}:\d{2}:\d{2}\.456 応答$/);
+    assert.match(rest[0] ?? "", /^ {22}- status: 200$/);
+    assert.match(lines[1] ?? "", /^\(audit \) \d{2}:\d{2}:\d{2}\.456 ログイン$/);
   });
 
   it("ログレベル・時刻・メッセージ・フィールドを出力する", () => {
@@ -113,7 +155,7 @@ describe("createLogger (pretty)", () => {
     logger.warn("注意", { port: 3000, name: "a b" });
     assert.equal(lines.length, 1);
     const [head = "", ...rest] = (lines[0] ?? "").split("\n");
-    assert.match(head, /^\[WARN \] \d{2}:\d{2}:\d{2}\.456 注意$/);
+    assert.match(head, /^\[WARN  \] \d{2}:\d{2}:\d{2}\.456 注意$/);
     assert.match(rest[0] ?? "", /^\s+- port: 3000$/);
     assert.match(rest[1] ?? "", /^\s+- name: 'a b'$/);
   });
@@ -122,7 +164,7 @@ describe("createLogger (pretty)", () => {
     const { logger, lines } = capture({ format: "pretty" });
     logger.error("失敗", { err: new Error("boom", { cause: new Error("root") }) });
     const [head = "", ...rest] = (lines[0] ?? "").split("\n");
-    assert.match(head, /\[ERROR\] \d{2}:\d{2}:\d{2}\.456 失敗$/);
+    assert.match(head, /\[ERROR \] \d{2}:\d{2}:\d{2}\.456 失敗$/);
     assert.match(rest[0] ?? "", /^(\s+)- err: Error: boom$/);
     const indent = /^(\s+)/.exec(rest[0] ?? "")?.[1] ?? "";
     assert.equal(rest[1], `${indent}Error: boom`);
