@@ -1,85 +1,162 @@
-# SUGUMI
+# Sugumi
 
-外部依存を最小にしたWebアプリケーションテンプレート
-
-- Deno + TypeScript + PostgreSQL
-- フレームワーク・ライブラリ不使用（外部サービスに接続するためのライブラリおよびテスト用ライブラリは例外）
-- SSRを基本とし、クライアントサイドのJavaScriptは段階的な機能拡張を担う
-
-## テンプレートから作る方法
-
-アプリの名前が必要なところ（イメージの保存先・ボリューム・手順書の例など）には `myapp` と書いてある。
-コピーした後に、アプリの名前（英小文字・数字・`-`）へ一括で置き換える。
-
-```sh
-git grep -lz myapp | xargs -0 sed -i 's/myapp/<アプリの名前>/g'
-```
-
-置き換えた後に、この README の見出しを書き換え、この節を削除する。
+Node.js + TypeScript + PostgreSQLのWebアプリケーションテンプレート
 
 ## 開発
 
-- DevContainer の用意と使い方は [.devcontainer/README.md](.devcontainer/README.md) を参照。
-- DevContainer では、開発用とテスト用の PostgreSQL が別のコンテナで起動する。
-  - 接続先は、環境変数 `DATABASE_URL`（開発用）と `TEST_DATABASE_URL`（テスト用）に設定される。
-  - マイグレーションの接続先（スキーマを持つ DB ユーザー `migrator`）は、`MIGRATION_DATABASE_URL` と `TEST_MIGRATION_DATABASE_URL` に設定される。
-  - テスト用 DB はテストのたびに空にする。コンテナを止めると、データは消える。
-- DevContainer の外で動かすときは、`DATABASE_URL`・`TEST_DATABASE_URL`・`MIGRATION_DATABASE_URL`・`TEST_MIGRATION_DATABASE_URL` に接続先を設定する。
-  - 例：`postgres://user:password@host:5432/dbname`
-  - DB ユーザーとスキーマは、[docker/db/init/10-app-role.sh](docker/db/init/10-app-role.sh) と同じように作る。
-  - 開発用とテスト用は別の DB にし、テスト用 DB には管理者で使い捨ての印を付ける（`COMMENT ON DATABASE <DB の名前> IS 'disposable'`）。
-    テストは、印のない DB を空にしない。
+環境構築は[DevContainer](.devcontainer/README.md)を参照。
 
-```sh
-deno task dev       # 開発サーバーを起動（ファイル監視あり、APP_MODE=DEV。先に deno task migrate が必要）
-deno task dev:mock  # 開発サーバーを APP_MODE=MOCK で起動（routes の *.mock.* を使う）
-deno task dev:prod  # 開発サーバーを APP_MODE=PROD で起動
-deno task build  # クライアントコードをバンドル
-deno task gen  # ルートの型（src/routes.gen.ts）と SCHEMA_VERSION（src/lib/schema-version.gen.ts）を生成
-deno task migrate  # 開発用 DB にマイグレーション（docker/db/migrations/）を適用し、SCHEMA_VERSION を生成（MIGRATION_DATABASE_URL の DB を使う。psql が必要）
-deno task migrate:test  # テスト用 DB にマイグレーションを適用（TEST_MIGRATION_DATABASE_URL の DB を使う。psql が必要。DevContainer は起動のたびに実行する）
-deno task start  # サーバー起動（先に deno task build と deno task migrate が必要）
-deno task account:add <ユーザー名> <表示名>  # アカウントを追加（パスワードは入力を求める）
-deno task account:unlock <アカウントの id>  # ロックしたアカウントを解除
-deno task check:imports  # サーバー・クライアント間の import の取り決めを確認
-deno task check:bundle   # バンドルにサーバーのコードが入っていないかを確認（build でも実行される）
-deno task check:schema-version  # SCHEMA_VERSION を生成し忘れていないかを確認（build でも実行される）
-deno task test   # テストを実行（TEST_DATABASE_URL の DB を使う。先に deno task build と deno task migrate:test が必要）
+| コマンド              | 説明                                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------- |
+| `npm run dev`         | 開発サーバーを起動する。                                                                  |
+| `npm run build`       | ソースをビルドする（サーバーサイド: `tsc`、クライアントサイド: `esbuild`）。              |
+| `npm run start`       | サーバーを起動する。事前にビルドする。                                                    |
+| `npm run check`       | 型チェック（`tsc`）を実行する。                                                           |
+| `npm run lint`        | lint（oxlint）を実行する。`npm run lint:fix`で自動修正を実行する。                        |
+| `npm run format`      | フォーマット（oxfmt）を実行する。チェックのみの場合は、`npm run format:check`を実行する。 |
+| `npm run i18n:types`  | 言語リソース（`locales/`）から文言のキーの型を生成する。                                  |
+| `npm run test`        | テストを実行する。                                                                        |
+| `npm run build:image` | 本番イメージをビルドする。手順は[サーバー](deploy/server/README.md)を参照。               |
+
+## ディレクトリ構成
+
+```
+.
+├── .claude/
+│   ├── rules/          Claude Codeのルール
+│   │   └── language/           文章の規約。言語ごとにファイルを作成する
+│   └── skills/         Claude Codeのスキル
+├── .devcontainer/      開発環境（VSCode DevContainers）
+├── .github/
+│   └── workflows/      CI
+├── .vscode/            VSCodeの設定。共有するもののみをgit管理する
+├── db/                 DB
+│   └── migrations/     マイグレーションSQL
+├── deploy/             デプロイ
+│   ├── app/            アプリのDockerイメージ
+│   ├── db/             DBのDockerイメージ
+│   │   ├── conf/               PostgreSQLの設定
+│   │   └── init/               DBの初回起動時に実行するスクリプト
+│   ├── db-proxy/       DBへの転送役（nginx）のDockerイメージ
+│   ├── lb/             ロードバランサー（nginx）のDockerイメージ
+│   ├── migrate/        マイグレーションのDockerイメージ
+│   └── server/         自前サーバーでの運用手順とcompose
+│       ├── app/                アプリサーバー
+│       ├── db/                 DBサーバー
+│       └── lb/                 ロードバランサー
+├── scripts/            開発・ビルド用スクリプト
+├── src/
+│   ├── lib/            HTTPに依存しない共通処理
+│   │   └── _shared/            サーバーとブラウザの両方で使用する処理
+│   │       └── schema/         入力値の検証に使用するスキーマ
+│   ├── web/            HTTPの仕組み。アプリ固有の処理は配置しない
+│   │   ├── _client/            ブラウザで実行する処理
+│   │   └── _shared/            サーバーとブラウザの両方で使用する処理
+│   ├── components/     画面部品。機能を横断して使用するJSXの部品
+│   │   └── form/               フォームの部品
+│   │       └── _client/        部品のCSS・ClientJS
+│   └── features/       機能部品。機能ごとにディレクトリを作成する
+│       ├── _client/            全画面共通のCSS・ClientJS
+│       ├── auth/               認証関連
+│       │   ├── _client/        機能のCSS・ClientJS
+│       │   └── _shared/        機能の中でサーバーとブラウザの両方で使用する処理
+│       └── user/               認証後の画面
+│           └── _shared/        機能の中でサーバーとブラウザの両方で使用する処理
+├── locales/            言語リソース（<lang>.json, <lang>.<addon>.json）
+├── static/             静的リソース（favicon.ico, robots.txt）
+├── tests/
+│   ├── unit/           単体テスト。src/と同じ構成にする
+│   └── integration/    統合テスト。サーバーの起動、DB、ビルドの出力を使用するもの
+│       ├── auth/               認証関連
+│       └── helpers/            統合テストの共通処理
+├── dist/               ビルドの出力（git管理外）
+│   ├── src/            tscの出力
+│   ├── scripts/        tscの出力（テストの実行時のみ）
+│   ├── tests/          tscの出力（テストの実行時のみ）
+│   └── public/         esbuildの出力
+├── local/              個人の作業ファイル（git管理外）
+└── proto/              試作（git管理外）
 ```
 
-## 本番
+- URLとハンドラーの対応は、全て`src/routes.ts`に明示する。
+- 依存の向きは`features → components → web → lib`の一方向のみ許可する。逆向きに`import`しない。`features`から`web`・`lib`、`components`から`lib`を直接使用してもよい。
+- `asset()`はモジュールの先頭で呼び出して起動時に解決させる。
+- コードの配置場所は、どこで実行してよいかで決定する。
+  - `_client/`: ブラウザで使用するもの（DOM操作、リアルタイムバリデーション等）。公開される。`_client/`と`_shared/`のもののみ`import`してよい。
+  - `_shared/`: サーバーとブラウザの両方で使用するもの。公開を前提とする。`_shared/`のもののみ`import`してよい。
+  - `_client/`にも`_shared/`にも属さない: サーバーで実行するもの。公開されない。`_client/`のものは`import`してはならない。
+    - DBアクセス、環境変数の読み取り、Node.jsのAPIを使用するもの
+    - セキュリティ・認証周りのもの
+    - リクエスト処理の部品
 
-ビルドサーバーで [docker/bake.hcl](docker/bake.hcl) からイメージをビルドしてレジストリに置き、各サーバーで取得して起動する。
+## 規約
 
-- ロードバランサー（[docker/lb/](docker/lb/)）：HTTPS を受け、アプリサーバーへ振り分ける。1 つ。
-- アプリサーバー（[compose.yaml](compose.yaml)）：アプリ（[docker/app/](docker/app/)）とログの転送役（[docker/log-forwarder/](docker/log-forwarder/)）。1 台以上。
-- DB サーバー（[docker/db/](docker/db/)）：アプリサーバーから TLS で接続する。接続は転送役（[docker/db-proxy/](docker/db-proxy/)）が受け、外へ通信できない DB に流す。1 つ。
+### 文章
 
-1 台にまとめてもよい。ログは転送役が、CloudWatch Logs か、別のサーバーに置いたログ用サーバー（[docker/log-server/](docker/log-server/)）へ送る。
-手順は [docker/README/index.md](docker/README/index.md) を参照。
+- 日本語の文章は[.claude/rules/language/ja.md](.claude/rules/language/ja.md)の規約で記述する。
 
-```mermaid
-flowchart TB
-  user(["ユーザー"]) -->|"HTTPS"| lb
+### コメント
 
-  subgraph lbserver["ロードバランサー"]
-    lb["lb（nginx）<br>docker/lb/compose.yaml"]
-  end
+- 設計書は作成しない。コードとコメントで説明する。
+  - 設計書に記述した場合は、コードを修正したときに更新されない傾向があるため。
+  - 仕組みはコードを読んだ場合に、理解可能なように記述する。読んだ場合も理解不可のことのみをコメントにする。
+  - 環境構築・運用の手順書と規約（このREADMEと`.claude/rules/`）は、設計書から除外する。
+- TypeScript以外（SQL、シェル、Dockerfile、設定ファイル）のコメントにもこの規約を適用する。
+- 関数・型・ファイル先頭のコメントには、次のどちらかのみを記述する。
+  - 使用方法: 引数・戻り値の意味、呼び出し側の前提条件、外から参照可能な振る舞い（何を指定した場合に何を返却するか、どの場合に失敗するか）
+  - コードの補完説明: そうしている理由、制約、他ファイルや外部との取り決め
+- 理由のコメントはその判断をしているコードのそばに記述する。
+  - 呼び出し側の判断（どの関数を呼び出すか、どの条件で分岐するか）の理由は、呼び出し・分岐の直前に記述する。呼び出される関数側には記述しない（例: 「〜の場合は別の関数を使用する」）。
+  - 関数のコメントに記述する内容は、その関数自身の説明のみとする。
+- `export`する関数には、必ずJSDocを記述する。`export`する型・定数には、必要な場合のみ記述する。
+  - 名前の言い換えのみ記述可能な場合は、使用する人が知るべきこと（戻り値の意味や前提等）を記述する。
+  - `@param`・`@returns`は、説明がある場合のみ記述する。
+    - 1行目には値が何かを体言止めで記述する。真偽値は「〜かどうか」と記述する。
+    - 特定の場合の値（省略した場合、`undefined`の場合等）や注意書きのみを1行目に記述しない。
+    - 補足の文は次の行から半角空白2つで字下げして記述する。
+    - オブジェクトの項目と場合ごとの値は、字下げした箇条書きで記述する。
 
-  lb -->|"HTTP<br>X-Forwarded-For"| app
+    ```ts
+    /**
+     * @param options.maxBytes リクエストボディの最大バイト数。
+     *   省略した場合は`DEFAULT_MAX_BODY_BYTES`。
+     * @returns 終了コード。
+     *   - サーバーの停止かDBの切断に失敗した場合: 1
+     *   - 上記以外の場合: 0
+     */
+    ```
 
-  subgraph appserver["アプリサーバー × n"]
-    app["app<br>compose.yaml"]
-    app -.->|"標準出力・標準エラー<br>（Docker の fluentd ログドライバー）"| fwd["log-forwarder<br>ボリューム log-buffer"]
-  end
+  - `/**`と`*/`は本文と別の行に配置する。内容が1行の場合も、`/** 〜 */`と1行に統合しない。
+- ファイル先頭のコメントは`/* */`で記述する。`/** */`で記述した場合は、エディターが直後の宣言の説明として表示するため。
+- 名前やコードの言い換えのみの説明は記述しない（例: `loginPage`に「ログインページ。」）。ファイル先頭に題名のみの行も記述しない。
+  - 同じ階層に処理が多く連続する所では、纏まりの区切りとして見出しを`# --- 開発用ユーザー ---`の形で記述してよい。`#`はその言語のコメントの記号。
+  - 見出しの範囲は次の見出しまでに見えるため、区切る場合は途中の纏まりにも見出しを付与する。
+- 配置場所（ディレクトリの構成）やファイル名から判断可能なことも記述しない（例: `deploy/`のファイルに「本番用。」）。
+- 処理の流れ（内部の手順）の説明や変更の経緯は記述しない。経緯はコミットメッセージに記録する。
+- lintや型検査を抑制するコメントには、抑制してよい理由を記述する（例: `// oxlint-disable-next-line <ルール> -- 入力は常にオブジェクトであるため。`）。
+- 外部の事情に左右される事実（ブラウザの対応状況等）には、確認した時点を「（2026-11時点）」の形で併記する。
+- `.env.example`には見出しと値のみを記述する。値の意味や選択方法は、`.env`を作成する手順と同じドキュメントに記述する。
+  - `.env`は手順を読みながら記述するため。
+  - 長いコメントはコメントアウトした値との判別が困難なため。
 
-  app -->|"TLS"| dbproxy
-  fwd ~~~ dbproxy
+### セキュリティ
 
-  subgraph dbserver["DB サーバー"]
-    dbproxy["db-proxy（nginx）<br>docker/db/compose.yaml"] -->|"TLS（そのまま流す）"| db[("db<br>ボリューム db-data")]
-  end
+- 状態を変更する処理をGETに配置しない。CSRFの検証（[`src/web/csrf.ts`](src/web/csrf.ts)）はGET・HEAD・OPTIONSでは実行しない。
 
-  fwd -->|"LOG_DESTINATION=cloudwatch"| cw[("CloudWatch Logs")]
-  fwd -->|"LOG_DESTINATION=internal<br>TLS・共有鍵"| logserver[("ログ用サーバー<br>docker/log-server/compose.yaml<br>ボリューム logs")]
-```
+### ログ
+
+- トークンやパスワードをGETのクエリに指定しない。アクセスログには記録されないが、エラーログにはクエリの値も記録される。
+  - リクエストURLが不正なため400で応答した場合は、アクセスログにも受信したURLをクエリの値ごと記録する。
+- 記録する内容の出力先は、用途で決定する。
+  - 障害や異常の調査に使用する情報: `logger`の`debug()`・`info()`・`warn()`・`error()`で出力する。種別（`type`フィールド）は`app`。
+    - 出力元が基盤か機能かで種別を分離しない。出力元を示す場合は、`logger.child()`でフィールドを追加する。
+  - 権限やセキュリティに関係する操作の証跡: `logger.record("audit", …)`で出力する。
+  - 画面に表示する履歴や業務で参照する記録: ログに出力せずに、DBに保存する。
+    - ログは転送の途中で失われる可能性があり、DBの更新と同じトランザクションでは記録不可であるため。
+  - 正常に完了した操作: 出力しない。アクセスログ（種別は`access`）にメソッド・パス・ステータスが記録されるため。
+- 種別は機能ごとに追加しない。転送先と保存期間の振り分けに使用するため。
+- フィールドの名前はcamelCaseで記述する。単位がある値は、名前の末尾に単位を付与する（`durationMs`）。
+
+### HTML・JS・CSS
+
+- クライアントサイドでのJSは、段階的な機能拡張に使用する。JSが無効の場合もフォームの送信や画面の遷移といった基本的な操作は可能にする。

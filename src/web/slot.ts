@@ -1,40 +1,34 @@
-import type { RouteContext } from "./router.ts";
-
 export type Slot<T> = {
-  set: (ctx: RouteContext, value: T) => void;
-  /** set していなければ例外を投げる。set する before を必ず通るルートで使う。 */
-  get: (ctx: RouteContext) => T;
-  /** set していなければ undefined を返す。 */
-  find: (ctx: RouteContext) => T | undefined;
+  readonly set: (req: Request, value: T) => void;
+  readonly get: (req: Request) => T;
+  readonly find: (req: Request) => T | undefined;
 };
 
 /**
- * before.tree.ts・before.ts で用意した値を、あとで実行する before やメソッドのファイルに渡す入れ物を作る。
- * 値はリクエストの ctx ごとに持つので、ほかのリクエストからは見えず、リクエストが終われば消える。
- * モジュールの直下で 1 回だけ呼び、set する before と同じディレクトリのファイルから export する。
+ * リクエストごとの値の配置場所を生成する。
+ * 値はリクエストに結び付く。リクエストが破棄された場合は、一緒に破棄される。
  *
- *   // src/routes/admin/account.ts
- *   export const adminAccount = slot<Account>("adminAccount");
- *   // src/routes/admin/before.tree.ts
- *   adminAccount.set(ctx, account);
- *   // src/routes/admin/users/get.ts
- *   const account = adminAccount.get(ctx);
- *
- * name は、get が投げる例外のメッセージに使う。
+ * @param name 値がない場合のエラーメッセージに出力する名前。
+ * @returns 値の配置場所。
+ *   - `set`: 値を設定する関数
+ *   - `get`: 値を取得する関数。値が設定されていない場合は、例外をスローする。
+ *   - `find`: 値を取得する関数。値が設定されていない場合は、`undefined`を返却する。
  */
 export function slot<T>(name: string): Slot<T> {
-  const values = new WeakMap<RouteContext, T>();
+  const values = new WeakMap<Request, { readonly value: T }>();
   return {
-    set: (ctx, value) => {
-      values.set(ctx, value);
+    set: (req, value) => {
+      values.set(req, { value });
     },
-    get: (ctx) => {
-      // undefined を set した場合と区別するので、値ではなく has で判定する。
-      if (!values.has(ctx)) {
-        throw new Error(`slot "${name}" に値が設定されていません`);
+    get: (req) => {
+      const entry = values.get(req);
+      if (entry == null) {
+        throw new Error(`Slot[${name}]に値が設定されていません。`);
       }
-      return values.get(ctx) as T;
+      return entry.value;
     },
-    find: (ctx) => values.get(ctx),
+    find: (req) => {
+      return values.get(req)?.value;
+    },
   };
 }

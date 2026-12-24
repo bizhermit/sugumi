@@ -1,11 +1,9 @@
-import { editHeaders } from "./response.ts";
-
-/**
- * 外部のスクリプト・スタイル・iframe を使わない前提で、許可を最小にしている。
- * 制限を緩めたいページは、そのページのレスポンスに同じ名前のヘッダーを設定する。
+/*
+ * 全レスポンスに設定するセキュリティヘッダーは、許可を最小にしている。外部のスクリプト・スタイル・iframeを使用しない前提であるため。
+ * 緩和する画面はそのレスポンスに同じ名前のヘッダーを設定する。同じ名前のヘッダーが既にある場合は、ここでは変更しない。
  */
 
-export type CspDirectives = Record<string, ReadonlyArray<string>>;
+export type CspDirectives = Readonly<Record<string, readonly string[]>>;
 
 const DEFAULT_CSP: CspDirectives = {
   "default-src": ["'none'"],
@@ -18,16 +16,16 @@ const DEFAULT_CSP: CspDirectives = {
   "form-action": ["'self'"],
   "frame-ancestors": ["'none'"],
   "base-uri": ["'none'"],
-  // innerHTML などに文字列を代入できなくして、DOM 経由の XSS を防ぐ。
+  // `innerHTML`等への文字列の代入を禁止して、DOM経由のXSSを防止する。
   "require-trusted-types-for": ["'script'"],
   "trusted-types": ["'none'"],
 };
 
 /**
- * デフォルトの CSP のうち、overrides に渡したディレクティブだけを置き換えた値を返す。
- * 空の配列を渡したディレクティブは出力しない。
+ * Content-Security-Policyヘッダーの値を生成する。
  *
- *   contentSecurityPolicy({ "img-src": ["'self'", "data:"] })
+ * @param overrides 既定から変更するディレクティブ。
+ *   空の配列を指定した場合は、そのディレクティブを出力しない。
  */
 export function contentSecurityPolicy(overrides: CspDirectives = {}): string {
   return Object.entries({ ...DEFAULT_CSP, ...overrides })
@@ -36,55 +34,52 @@ export function contentSecurityPolicy(overrides: CspDirectives = {}): string {
     .join("; ");
 }
 
-const DEFAULT_HEADERS: Array<[string, string]> = [
-  ["content-security-policy", contentSecurityPolicy()],
-  ["x-content-type-options", "nosniff"],
-  // ログイン後のページが共有 PC のブラウザやプロキシに残らないよう、デフォルトではキャッシュさせない。
-  // キャッシュしてよいレスポンスは、自分で cache-control を設定する。
-  ["cache-control", "no-store"],
-  // HTTPS で配信する前提。ブラウザは HTTP で受け取った HSTS を無視するので、開発中の http://localhost には影響しない。
-  ["strict-transport-security", "max-age=31536000; includeSubDomains"],
-  // no-referrer にすると同一オリジンへの POST でも Origin が null になり、Origin による CSRF 対策ができない。
-  ["referrer-policy", "same-origin"],
-  // frame-ancestors を解釈しないブラウザ向け。
-  ["x-frame-options", "DENY"],
-  ["cross-origin-opener-policy", "same-origin"],
-  ["cross-origin-embedder-policy", "require-corp"],
-  ["cross-origin-resource-policy", "same-origin"],
-  [
-    "permissions-policy",
-    [
-      "accelerometer",
-      "autoplay",
-      "camera",
-      "display-capture",
-      "encrypted-media",
-      "fullscreen",
-      "geolocation",
-      "gyroscope",
-      "magnetometer",
-      "microphone",
-      "midi",
-      "payment",
-      "picture-in-picture",
-      "screen-wake-lock",
-      "serial",
-      "usb",
-      "xr-spatial-tracking",
-    ].map((feature) => `${feature}=()`).join(", "),
-  ],
+const PERMISSIONS = [
+  "accelerometer",
+  "autoplay",
+  "camera",
+  "display-capture",
+  "encrypted-media",
+  "fullscreen",
+  "geolocation",
+  "gyroscope",
+  "magnetometer",
+  "microphone",
+  "midi",
+  "payment",
+  "picture-in-picture",
+  "screen-wake-lock",
+  "serial",
+  "usb",
+  "xr-spatial-tracking",
 ];
 
-/**
- * res にまだないセキュリティヘッダーを追加して返す。res のヘッダーは変更できなくてもよい。
- * res をその場で書き換えるので、ほかのレスポンスに使い回さないこと（response.ts を参照）。
- */
-export function withSecurityHeaders(res: Response): Response {
-  return editHeaders(res, setDefaults, undefined);
-}
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy": contentSecurityPolicy(),
+  // Content-Typeを無視した推測をさせない。
+  "x-content-type-options": "nosniff",
+  // ログイン後の画面が共有PCのブラウザやプロキシに保持されないよう、既定ではキャッシュさせない。
+  // キャッシュしてよいレスポンス（アセット等）は、自分でCache-Controlを設定する。
+  "cache-control": "no-store",
+  // HTTPSで配信する前提で設定する。ブラウザはHTTPで受信したHSTSを無視するため、開発中の`http://localhost`には影響しない。
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  // `no-referrer`にした場合はブラウザが同一オリジンへのPOSTのOriginにも`null`を設定するため、OriginによるCSRF対策が機能しない。
+  "referrer-policy": "same-origin",
+  // `frame-ancestors`を解釈しない古いブラウザ向け。
+  "x-frame-options": "DENY",
+  // 他オリジンのウィンドウやリソースから分離する。
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+  "cross-origin-resource-policy": "same-origin",
+  // `PERMISSIONS`に列挙したブラウザの機能を使用させない。使用する画面は自分で再設定する。
+  "permissions-policy": PERMISSIONS.map((feature) => `${feature}=()`).join(", "),
+};
 
-function setDefaults(headers: Headers) {
-  for (const [name, value] of DEFAULT_HEADERS) {
+/**
+ * `headers`に`SECURITY_HEADERS`を設定する。既に同じ名前のヘッダーがある場合はその値を保持する。
+ */
+export function applySecurityHeaders(headers: Headers): void {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(name)) {
       headers.set(name, value);
     }
