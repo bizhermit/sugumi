@@ -6,6 +6,7 @@ import { routes } from "./routes.ts";
 import { createDb } from "./lib/db.ts";
 import { setAppTimeZone } from "./lib/_shared/date.ts";
 import { createServerStopper, exitOnSignal } from "./web/shutdown.ts";
+import { logAccess } from "./features/access-log.ts";
 
 // `docker stop`が`SIGKILL`を送信するまでの猶予（既定10秒）より短くして、こちらの判断で終了コードを決定する。
 const SHUTDOWN_TIMEOUT_MS = 8_000;
@@ -37,7 +38,11 @@ async function main() {
 
   const server = createServer(
     { keepAliveTimeout: config.keepAliveTimeoutMs },
-    createApp(routes, { logger, db, trustProxy: config.trustProxy, login: config.login, session: config.session }),
+    createApp(
+      routes,
+      { logger, db, trustProxy: config.trustProxy, login: config.login, session: config.session },
+      { onRequestEnd: logAccess },
+    ),
   );
   server.on("error", (err) => {
     logger.error("サーバーの起動に失敗しました。", { err });

@@ -15,7 +15,7 @@ import { DEFAULT_RETURN_PATH, loginSchema, RETURN_TO_PARAM_NAME } from "./_share
 import { authenticate } from "./accounts.ts";
 import { deviceCookie, readDeviceToken, readUserAgent } from "./login-devices.ts";
 import { toReturnPath } from "./return-to.ts";
-import { createSession, deleteSession, findSession, sessionCookie } from "./session.ts";
+import { createSession, deleteSession, sessionCookie, sessionSlot } from "./session.ts";
 
 const styles = [asset(import.meta.resolve("./_client/login.css"))];
 
@@ -124,14 +124,14 @@ const post: Endpoint = {
       });
     }
 
-    // 受信したセッションをここで削除しない場合は、期限まで有効なまま保持される。Cookieは新しいセッションで上書きするため。
-    const previousSession = await findSession(db, session, req);
+    // ログイン前のセッションをここで削除しない場合は、期限まで有効なまま保持される。Cookieは新しいセッションで上書きするため。
+    const previousSession = sessionSlot.find(req);
     if (previousSession != null) {
       await deleteSession(db, previousSession.token);
     }
 
     const { account, device } = result;
-    const token = await createSession(db, session, account.id);
+    const { token } = await createSession(db, session, account.id);
     logger.info("ログインしました。", { accountId: account.id, newDevice: device.isNew, remoteAddress });
     const headers = new Headers({ Location: returnTo ?? DEFAULT_RETURN_PATH });
     headers.append("set-cookie", sessionCookie(token));

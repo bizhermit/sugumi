@@ -11,41 +11,44 @@ import { userLayout } from "./features/user/layout.tsx";
 import { rootLayout } from "./features/layout.tsx";
 import * as logout from "./features/auth/logout.tsx";
 
-export const routes = layout(rootLayout, {
-  "/": {
-    GET: index.get,
-  },
-  "/healthz": {
-    GET: healthz.get,
-  },
-  "/login": {
-    GET: login.get,
-    POST: login.post,
-  },
-  ...layout(
-    userLayout,
-    middleware([authMiddleware.requireLogin], {
-      "/logout": {
-        GET: logout.get,
-        POST: logout.post,
-      },
-      "/home": {
-        GET: home.get,
-      },
-      "/settings": {
-        GET: settings.get,
-      },
-      ...prefix("/user", {
-        "/": {
-          GET: user.get,
+export const routes = layout(
+  rootLayout,
+  middleware([authMiddleware.loadSession], {
+    "/": {
+      GET: index.get,
+    },
+    "/healthz": {
+      GET: healthz.get,
+    },
+    "/login": {
+      GET: login.get,
+      POST: login.post,
+    },
+    ...layout(
+      userLayout,
+      middleware([authMiddleware.requireLogin], {
+        "/logout": {
+          GET: logout.get,
+          POST: logout.post,
         },
-        "/password": {
-          GET: password.get,
-          POST: password.post,
+        "/home": {
+          GET: home.get,
         },
+        "/settings": {
+          GET: settings.get,
+        },
+        ...prefix("/user", {
+          "/": {
+            GET: user.get,
+          },
+          "/password": {
+            GET: password.get,
+            POST: password.post,
+          },
+        }),
       }),
-    }),
-  ),
-}) satisfies RouteMap;
+    ),
+  }),
+) satisfies RouteMap;
 
 export type RoutePath = keyof typeof routes;

@@ -50,6 +50,12 @@ describe("createLogger (json)", () => {
     ]);
   });
 
+  it("`record`のメッセージが`null`の場合は、`msg`を出力しない", () => {
+    const { logger, lines } = capture();
+    logger.record("access", null, { status: 200, msg: "x" });
+    assert.deepEqual(parseLine(lines[0]), { time: "2026-11-02T01:02:03.456Z", type: "access", status: 200 });
+  });
+
   it("指定されたログレベル未満のレコードを出力しない", () => {
     const { logger, lines } = capture({ level: "warn" });
     logger.debug("d");
@@ -148,6 +154,14 @@ describe("createLogger (pretty)", () => {
     assert.match(head, /^\(access\) \d{2}:\d{2}:\d{2}\.456 応答$/);
     assert.match(rest[0] ?? "", /^ {22}- status: 200$/);
     assert.match(lines[1] ?? "", /^\(audit \) \d{2}:\d{2}:\d{2}\.456 ログイン$/);
+  });
+
+  it("`record`のメッセージが`null`の場合は、時刻で行を終了する", () => {
+    const { logger, lines } = capture({ format: "pretty" });
+    logger.record("access", null, { status: 200 });
+    const [head = "", ...rest] = (lines[0] ?? "").split("\n");
+    assert.match(head, /^\(access\) \d{2}:\d{2}:\d{2}\.456$/);
+    assert.match(rest[0] ?? "", /^ {22}- status: 200$/);
   });
 
   it("ログレベル・時刻・メッセージ・フィールドを出力する", () => {

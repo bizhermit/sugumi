@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { password, username } from "../../../src/features/auth/_shared/account.ts";
 import { createAccount } from "../../../src/features/auth/accounts.ts";
+import { sessionSlot, type Session } from "../../../src/features/auth/session.ts";
 import type { DataBase } from "../../../src/lib/db.ts";
+import type { RequestEndInfo } from "../../../src/web/app.ts";
 import { deleteAccounts, deleteAddressFailures, prepareTestDb } from "../helpers/db.ts";
 import { startTestServer, type TestServer } from "../helpers/server.ts";
+import { createWaiter } from "../helpers/wait.ts";
 import { DEFAULT_RETURN_PATH } from "../../../src/features/auth/_shared/login.ts";
 
 const PREFIX = "test-login-";
@@ -21,6 +24,9 @@ function cookieValue(res: Response, name: string): string | undefined {
 }
 
 describe("login", () => {
+  const endedRequests: RequestEndInfo[] = [];
+  const waiter = createWaiter();
+  let sentCount = 0;
   let db: DataBase;
   let server: TestServer;
 
@@ -31,7 +37,12 @@ describe("login", () => {
     await deleteAddressFailures(db, LENGTH_CHECK_ADDRESS);
     await createAccount(db, USERNAME, "テストユーザー１", PASSWORD);
     await createAccount(db, LENGTH_CHECK_USERNAME, "テストユーザー２", PASSWORD);
-    server = await startTestServer(db);
+    server = await startTestServer(db, undefined, undefined, {
+      onRequestEnd: (info) => {
+        endedRequests.push(info);
+        waiter.notify();
+      },
+    });
   });
 
   after(async () => {
@@ -250,5 +261,51 @@ describe("login", () => {
     assert.equal(res.headers.get("location"), "/login");
     assert.equal(cookieValue(res, "session"), "");
     assert.equal((await get(DEFAULT_RETURN_PATH, { session })).status, 303);
+  });
+
+  /**
+   * `send`が送信したリクエストの終了時の、`sessionSlot`の値を返却する。
+   *
+   * @param send リクエストを送信する関数。
+   *   引数のキーをクエリに付与して送信する。他のリクエストと区別するために使用する。
+   */
+  async function sessionSlotOf(send: (key: string) => Promise<Response>): Promise<Session | undefined> {
+    sentCount += 1;
+    const key = `sent${sentCount}`;
+    await send(key);
+    // フックはレスポンスの送信が完了してから呼び出されるため、レスポンスを受信した時点では呼び出されていないことがある。
+    const info = await waiter.waitFor(() =>
+      endedRequests.find(
+        ({ requestFields }) => Array.isArray(requestFields["query"]) && requestFields["query"].includes(key),
+      ),
+    );
+    return info.findSlotValue(sessionSlot);
+  }
+
+  it("ログインに成功したリクエストでは、作成したセッションを`sessionSlot`に設定しない", async () => {
+    const csrf = await getCsrfToken();
+    const session = await sessionSlotOf(async (key) => {
+      const res = await post(`/login?${key}`, { csrf }, { _csrf: csrf, username: USERNAME, password: PASSWORD });
+      assert.equal(res.status, 303);
+      return res;
+    });
+    assert.equal(session, undefined);
+  });
+
+  it("ログイン中に再度ログインしたリクエストでは、`sessionSlot`のログイン前のセッションを変更しない", async () => {
+    const first = await login();
+    let created: string | undefined;
+    const session = await sessionSlotOf(async (key) => {
+      const res = await post(
+        `/login?${key}`,
+        { csrf: first.csrf, session: first.session },
+        { _csrf: first.csrf, username: USERNAME, password: PASSWORD },
+      );
+      assert.equal(res.status, 303);
+      created = cookieValue(res, "session");
+      return res;
+    });
+    assert.equal(session?.token, first.session);
+    assert.notEqual(created, first.session);
   });
 });

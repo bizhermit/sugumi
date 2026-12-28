@@ -18,8 +18,11 @@ export interface Logger {
   error(message: string, fields?: LogFields): void;
   /**
    * レベルを持たない種別のレコードを出力する。
+   *
+   * @param message レコードのメッセージ。
+   *   `null`の場合は`msg`を出力しない。
    */
-  record(type: Exclude<LogType, "app">, message: string, fields?: LogFields): void;
+  record(type: Exclude<LogType, "app">, message: string | null, fields?: LogFields): void;
   /**
    * 指定したフィールドを以降の全てのレコードに追加するロガーを生成する。
    *
@@ -103,12 +106,12 @@ function jsonReplacer(_key: string, value: unknown) {
   return value;
 }
 
-function renderJson(time: Date, kind: RecordKind, message: string, fields: LogFields): string {
+function renderJson(time: Date, kind: RecordKind, message: string | null, fields: LogFields): string {
   const fixed: Record<string, unknown> = {
     [TIME_NAME]: time.toISOString(),
     ...(kind.type === "app" ? { [LEVEL_NAME]: kind.level } : {}),
     [TYPE_NAME]: kind.type,
-    [MESSAGE_NAME]: message,
+    ...(message == null ? {} : { [MESSAGE_NAME]: message }),
   };
   const record = { ...fixed };
   for (const [key, value] of Object.entries(fields)) {
@@ -143,7 +146,7 @@ function formatStack(error: Error, depth = 0): string {
   return stack;
 }
 
-function renderPretty(time: Date, kind: RecordKind, message: string, fields: LogFields): string {
+function renderPretty(time: Date, kind: RecordKind, message: string | null, fields: LogFields): string {
   const parts: string[] = [];
   const stacks: string[] = [];
   for (const [key, value] of Object.entries(fields)) {
@@ -160,7 +163,8 @@ function renderPretty(time: Date, kind: RecordKind, message: string, fields: Log
     kind.type === "app"
       ? `[${kind.level.toUpperCase().padEnd(PRETTY_LABEL_WIDTH)}]`
       : `(${kind.type.padEnd(PRETTY_LABEL_WIDTH)})`;
-  const head = `${label} ${formatLocalTime(time)} ${message}`;
+  const stamp = `${label} ${formatLocalTime(time)}`;
+  const head = message == null ? stamp : `${stamp} ${message}`;
   const line =
     parts.length === 0 ? head : `${head}${PRETTY_CONTENT_LINE_PREFIX}${parts.join(PRETTY_CONTENT_LINE_PREFIX)}`;
   return stacks.length === 0 ? line : `${line}\n${stacks.join("\n")}`;
@@ -172,7 +176,7 @@ function renderPretty(time: Date, kind: RecordKind, message: string, fields: Log
  *   `options.level`より低いレベルのレコードは出力しない。
  * - `record()`: 指定した種別のレコードを、`options.level`に関係なく出力する。
  *
- * 名前が`time`・`level`・`type`・`msg`のフィールドは、レコード自身の値と重複するため出力しない。
+ * 名前が`time`・`level`・`type`・`msg`のフィールドは、レコード自身の値に使用する名前であるため出力しない。
  *
  * @param options.write 1レコード分の文字列の出力先。
  *   省略した場合は標準出力に1行ずつ出力する。
@@ -186,7 +190,7 @@ export function createLogger(options: LoggerOptions): Logger {
   const render = options.format === "json" ? renderJson : renderPretty;
 
   function build(bound: LogFields): Logger {
-    const output = (kind: RecordKind, message: string, fields?: LogFields) => {
+    const output = (kind: RecordKind, message: string | null, fields?: LogFields) => {
       write(render(now(), kind, message, { ...bound, ...fields }));
     };
     const log = (level: LogLevel, message: string, fields?: LogFields) => {

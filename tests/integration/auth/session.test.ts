@@ -40,7 +40,7 @@ describe("session", () => {
    */
   async function createSessionAt(minutesAgo: { created?: number; lastAccess?: number }): Promise<string> {
     await db.query("DELETE FROM sessions WHERE account_id = $1", [accountId]);
-    const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
+    const { token } = await createSession(db, TEST_SESSION_LIMITS, accountId);
     const now = Date.now();
     await db.query(
       "UPDATE sessions SET created_at = coalesce($2, created_at), last_access_at = coalesce($3, last_access_at) WHERE account_id = $1",
@@ -62,11 +62,12 @@ describe("session", () => {
   }
 
   it("作成したセッションをCookieから取得可能", async () => {
-    const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
+    const { token, logId } = await createSession(db, TEST_SESSION_LIMITS, accountId);
     assert.match(token, /^[A-Za-z0-9_-]{43}$/);
     const session = await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token));
     assert.ok(session != null);
     assert.equal(session.token, token);
+    assert.equal(session.logId, logId);
     assert.deepEqual(session.account, {
       id: accountId,
       username: `${PREFIX}user1`,
@@ -84,7 +85,7 @@ describe("session", () => {
   });
 
   it("削除したセッションは取得不可", async () => {
-    const token = await createSession(db, TEST_SESSION_LIMITS, accountId);
+    const { token } = await createSession(db, TEST_SESSION_LIMITS, accountId);
     await deleteSession(db, token);
     assert.equal(await findSession(db, TEST_SESSION_LIMITS, requestWithSession(token)), undefined);
   });

@@ -2,14 +2,19 @@ import assert from "node:assert/strict";
 import { Agent, request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createDb } from "../../src/lib/db.ts";
 import { createLogger } from "../../src/lib/logger.ts";
 import { CSRF_FIELD_NAME } from "../../src/web/_shared/csrf.ts";
 import { ASSETS_PREFIX } from "../../src/web/_shared/asset-url.ts";
+import { createApp, type RequestEndInfo } from "../../src/web/app.ts";
 import { DEFAULT_MAX_BODY_BYTES, formSlot } from "../../src/web/form.ts";
+import { remoteAddressSlot } from "../../src/web/remote-address.ts";
 import { middleware, type Middleware, type RouteHandler, type RouteMap } from "../../src/web/routes.ts";
+import { TEST_LOGIN_LIMITS, TEST_SESSION_LIMITS } from "./helpers/limits.ts";
 import { createTestLogger } from "./helpers/logger.ts";
-import { startTestServer, type TestServer } from "./helpers/server.ts";
+import { listenTestServer, startTestServer, type TestServer } from "./helpers/server.ts";
+import { createWaiter } from "./helpers/wait.ts";
 
 describe("createApp", () => {
   let server: TestServer;
@@ -295,22 +300,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 describe("`createApp`: 不正なリクエストURL", () => {
   const lines: string[] = [];
-  let onLine: (() => void) | undefined;
   let server: TestServer;
 
   before(async () => {
-    const logger = createLogger({
-      level: "info",
-      format: "json",
-      write: (line) => {
-        lines.push(line);
-        onLine?.();
-      },
-    });
+    const logger = createLogger({ level: "info", format: "json", write: (line) => lines.push(line) });
     server = await startTestServer(
       createDb("postgres://localhost/unused", createTestLogger()),
       { "/ok": { GET: { handler: ok } } },
       logger,
+      {},
     );
   });
 
@@ -324,14 +322,7 @@ describe("`createApp`: 不正なリクエストURL", () => {
     return sendUntilClosed(Number(port), `GET ${target} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
   }
 
-  // アクセスログは応答の送信が完了してから出力されるため、応答を受信した時点では出力されていないことがある。
-  async function logged(count: number): Promise<Record<string, unknown>[]> {
-    await new Promise<void>((resolve) => {
-      onLine = () => {
-        if (lines.length >= count) resolve();
-      };
-      onLine();
-    });
+  function logged(): Record<string, unknown>[] {
     return lines.map((line) => {
       const record: unknown = JSON.parse(line);
       assert.ok(isRecord(record));
@@ -381,12 +372,12 @@ describe("`createApp`: 不正なリクエストURL", () => {
     assert.match(received, /\r\nBad Request\r\n/);
   });
 
-  it("受信したURLを警告とアクセスログに`url`として1行ずつ出力する", async () => {
+  it("受信したURLを警告に`url`として1行で出力する", async () => {
     // そのまま行に出力された場合に、レコードを途中で閉じて別のレコードを追加可能な文字列。
     const target = '//x"}\\{"level":"error","msg":"x"}';
     lines.length = 0;
     assert.match(await get(target), /^HTTP\/1\.1 400 /);
-    const [warning, access, ...rest] = await logged(2);
+    const [warning, ...rest] = logged();
     assert.deepEqual(rest, []);
     assert.ok(lines.every((line) => !line.includes("\n")));
 
@@ -395,21 +386,340 @@ describe("`createApp`: 不正なリクエストURL", () => {
     assert.equal(warning["msg"], "リクエストURLが不正です。");
     assert.equal(warning["url"], target);
     assert.equal(warning["status"], 400);
-
-    assert.equal(access?.["type"], "access");
-    assert.equal(access["msg"], "リクエストを処理しました。");
-    assert.equal(access["url"], target);
-    assert.equal(access["status"], 400);
-    assert.equal(access["requestId"], warning["requestId"]);
-    assert.ok(!("level" in access) && !("path" in access) && !("query" in access));
   });
 
   it("ログに出力するURLは、1024文字で切り詰める", async () => {
     const target = `//${"a".repeat(5000)}`;
     lines.length = 0;
     assert.match(await get(target), /^HTTP\/1\.1 400 /);
-    const [warning, access] = await logged(2);
+    const [warning] = logged();
     assert.equal(warning?.["url"], target.slice(0, 1024));
-    assert.equal(access?.["url"], target.slice(0, 1024));
+  });
+});
+
+describe("`createApp`: `onRequestEnd`", () => {
+  const ADDRESS = "203.0.113.50";
+  const SLOW_MS = 50;
+  const STREAM_INTERVAL_MS = 20;
+  const STREAM_CHUNKS = 3;
+  // タイマーは指定した時間より僅かに早く完了することがあるため、経過時間の下限に設定する余裕。
+  const TIMER_MARGIN_MS = 5;
+  const calls: RequestEndInfo[] = [];
+  const lines: string[] = [];
+  const waiter = createWaiter();
+  let hookBehavior: "throw" | "reject" | "pending" | undefined;
+  let addressInHandler: string | undefined;
+  let server: TestServer;
+
+  before(async () => {
+    const logger = createLogger({
+      level: "info",
+      format: "json",
+      write: (line) => {
+        lines.push(line);
+        waiter.notify();
+      },
+    });
+    server = await startTestServer(
+      createDb("postgres://localhost/unused", createTestLogger()),
+      {
+        "/ok": {
+          GET: {
+            handler: (req) => {
+              addressInHandler = remoteAddressSlot.get(req);
+              return new Response("OK");
+            },
+          },
+          POST: { handler: ok, body: { maxBytes: 16 } },
+        },
+        "/slow": {
+          GET: {
+            handler: async () => {
+              await sleep(SLOW_MS);
+              return new Response("OK");
+            },
+          },
+        },
+        "/redirect": { GET: { handler: () => new Response(null, { status: 303, headers: { Location: "/ok" } }) } },
+        "/stream": {
+          GET: {
+            handler: () => {
+              let sent = 0;
+              return new Response(
+                new ReadableStream<Uint8Array>({
+                  async pull(controller) {
+                    await sleep(STREAM_INTERVAL_MS);
+                    sent += 1;
+                    controller.enqueue(new TextEncoder().encode("x".repeat(1024)));
+                    if (sent >= STREAM_CHUNKS) controller.close();
+                  },
+                }),
+              );
+            },
+          },
+        },
+        "/throw": {
+          GET: {
+            handler: () => {
+              throw new Error("ハンドラーの失敗");
+            },
+          },
+        },
+        "/invalid-header": { GET: { handler: () => new Response("OK", { headers: { "x-test": "a\u0001b" } }) } },
+      },
+      logger,
+      {
+        onRequestEnd: (info) => {
+          calls.push(info);
+          info.logger.info("フックを実行しました。");
+          if (hookBehavior === "throw") {
+            throw new Error("フックの失敗");
+          }
+          if (hookBehavior === "reject") {
+            return Promise.reject(new Error("フックの失敗"));
+          }
+          return hookBehavior === "pending" ? new Promise<void>(() => {}) : undefined;
+        },
+      },
+    );
+  });
+
+  after(async () => {
+    await server.close();
+  });
+
+  // フックはレスポンスの送信が完了してから呼び出されるため、レスポンスを受信した時点では呼び出されていないことがある。
+  async function request(send: () => Promise<unknown>): Promise<RequestEndInfo> {
+    calls.length = 0;
+    lines.length = 0;
+    await send();
+    return await waiter.waitFor(() => calls[0]);
+  }
+
+  function records(): Record<string, unknown>[] {
+    return lines.map((line) => {
+      const record: unknown = JSON.parse(line);
+      assert.ok(isRecord(record));
+      return record;
+    });
+  }
+
+  function raw(target: string): Promise<string> {
+    const { port, host } = new URL(server.baseUrl);
+    return sendUntilClosed(
+      Number(port),
+      `GET ${target} HTTP/1.1\r\nHost: ${host}\r\nX-Forwarded-For: ${ADDRESS}\r\nConnection: close\r\n\r\n`,
+    );
+  }
+
+  it("ルートに一致したリクエストでは、`findSlotValue`がハンドラーに渡したリクエストのスロットの値を返却する", async () => {
+    const info = await request(() =>
+      fetch(`${server.baseUrl}/ok?a=1&b=2`, { headers: { "x-forwarded-for": ADDRESS } }),
+    );
+    assert.equal(info.status, 200);
+    assert.equal(info.findSlotValue(remoteAddressSlot), ADDRESS);
+    assert.equal(info.findSlotValue(formSlot), undefined);
+    assert.deepEqual(info.requestFields, { method: "GET", path: "/ok", query: ["a", "b"] });
+    assert.equal(info.remoteAddress, ADDRESS);
+    assert.equal(addressInHandler, ADDRESS);
+    assert.equal(Math.round(info.durationMs * 10) / 10, info.durationMs);
+  });
+
+  it("`durationMs`は、ハンドラーの処理時間を含む", async () => {
+    const info = await request(() => fetch(`${server.baseUrl}/slow`));
+    assert.ok(info.durationMs >= SLOW_MS - TIMER_MARGIN_MS, `durationMs: ${info.durationMs}`);
+  });
+
+  it("ストリームのレスポンスは送信が完了してから呼び出し、`durationMs`は送信の時間を含む", async () => {
+    const info = await request(async () => {
+      const res = await fetch(`${server.baseUrl}/stream`);
+      await res.arrayBuffer();
+    });
+    assert.equal(info.completed, true);
+    assert.ok(
+      info.durationMs >= STREAM_INTERVAL_MS * STREAM_CHUNKS - TIMER_MARGIN_MS,
+      `durationMs: ${info.durationMs}`,
+    );
+  });
+
+  it("ボディのないレスポンスも、送信が完了してから呼び出す", async () => {
+    const info = await request(() => fetch(`${server.baseUrl}/redirect`, { redirect: "manual" }));
+    assert.equal(info.status, 303);
+    assert.equal(info.completed, true);
+  });
+
+  it("クライアントが受信の途中で切断した場合も呼び出し、`completed`が`false`で、送信を開始したステータスと受信の時点で解決した接続元を渡す", async () => {
+    calls.length = 0;
+    const { port, host } = new URL(server.baseUrl);
+    await new Promise<void>((resolve) => {
+      const socket = connect(Number(port), "127.0.0.1", () => {
+        socket.write(`GET /stream HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
+      });
+      socket.once("data", () => {
+        socket.destroy();
+        resolve();
+      });
+    });
+    const info = await waiter.waitFor(() => calls[0]);
+    assert.equal(info.completed, false);
+    assert.equal(info.status, 200);
+    assert.equal(info.remoteAddress, "127.0.0.1");
+  });
+
+  it("ハンドラーが例外をスローした500でも呼び出し、`findSlotValue`がスロットの値を返却する", async () => {
+    const info = await request(() => fetch(`${server.baseUrl}/throw`, { headers: { "x-forwarded-for": ADDRESS } }));
+    assert.equal(info.status, 500);
+    assert.equal(info.findSlotValue(remoteAddressSlot), ADDRESS);
+  });
+
+  for (const { name, path, status } of [
+    { name: "ルートにないパスの404", path: "/nothing", status: 404 },
+    { name: "静的ファイル", path: "/robots.txt", status: 200 },
+    { name: "アセット", path: `${ASSETS_PREFIX}nothing.js`, status: 404 },
+  ]) {
+    it(`ルートに一致しなかったリクエストでも呼び出し、\`findSlotValue\`は\`undefined\`を返却する: ${name}`, async () => {
+      const call = await request(() => fetch(`${server.baseUrl}${path}`, { headers: { "x-forwarded-for": ADDRESS } }));
+      assert.equal(call.status, status);
+      assert.equal(call.findSlotValue(remoteAddressSlot), undefined);
+      assert.deepEqual(call.requestFields, { method: "GET", path, query: [] });
+      assert.equal(call.remoteAddress, ADDRESS);
+    });
+  }
+
+  it("ルートにないメソッドの404でも呼び出し、`findSlotValue`は`undefined`を返却する", async () => {
+    const info = await request(() =>
+      fetch(`${server.baseUrl}/ok`, { method: "DELETE", headers: { "x-forwarded-for": ADDRESS } }),
+    );
+    assert.equal(info.status, 404);
+    assert.equal(info.findSlotValue(remoteAddressSlot), undefined);
+    assert.deepEqual(info.requestFields, { method: "DELETE", path: "/ok", query: [] });
+    assert.equal(info.remoteAddress, ADDRESS);
+  });
+
+  it("不正なリクエストURLの400でも呼び出し、`requestFields`には受信したURLを渡す", async () => {
+    const info = await request(() => raw("//x"));
+    assert.equal(info.status, 400);
+    assert.equal(info.findSlotValue(remoteAddressSlot), undefined);
+    assert.deepEqual(info.requestFields, { method: "GET", url: "//x" });
+    assert.equal(info.remoteAddress, ADDRESS);
+  });
+
+  it("`requestFields`に渡すURLは、1024文字で切り詰める", async () => {
+    const target = `//${"a".repeat(5000)}`;
+    const info = await request(() => raw(target));
+    assert.deepEqual(info.requestFields, { method: "GET", url: target.slice(0, 1024) });
+  });
+
+  it("Nodeが拒否する値のヘッダーをハンドラーが返却した場合は、そのヘッダーなしの500で応答して呼び出す", async () => {
+    let res: Response | undefined;
+    const info = await request(async () => {
+      res = await fetch(`${server.baseUrl}/invalid-header`, { headers: { "x-forwarded-for": ADDRESS } });
+    });
+    assert.equal(res?.status, 500);
+    assert.equal(await res.text(), "Internal Server Error");
+    assert.equal(res.headers.get("x-test"), null);
+    assert.ok(res.headers.get("content-security-policy") != null);
+    assert.equal(info.status, 500);
+    assert.equal(info.completed, true);
+    assert.equal(info.findSlotValue(remoteAddressSlot), ADDRESS);
+    const failure = await waiter.waitFor(() => records().find((record) => record["level"] === "error"));
+    assert.equal(failure["msg"], "レスポンスのヘッダーの送信に失敗しました。");
+    assert.equal(failure["path"], "/invalid-header");
+  });
+
+  for (const { name, status, site, body } of [
+    { name: "同一オリジンでない403", status: 403, site: "cross-site", body: "a=1" },
+    { name: "CSRFトークンが一致しない403", status: 403, site: "same-origin", body: "a=1" },
+    { name: "リクエストボディが上限を超過した413", status: 413, site: "same-origin", body: `a=${"x".repeat(32)}` },
+  ]) {
+    it(`ハンドラーに渡す前に拒否したリクエストでも呼び出し、\`findSlotValue\`は\`undefined\`を返却する: ${name}`, async () => {
+      const call = await request(() =>
+        fetch(`${server.baseUrl}/ok`, {
+          method: "POST",
+          headers: {
+            "sec-fetch-site": site,
+            "x-forwarded-for": ADDRESS,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body,
+        }),
+      );
+      assert.equal(call.status, status);
+      assert.equal(call.findSlotValue(remoteAddressSlot), undefined);
+      assert.deepEqual(call.requestFields, { method: "POST", path: "/ok", query: [] });
+      assert.equal(call.remoteAddress, ADDRESS);
+    });
+  }
+
+  it("`logger`は、リクエストの処理中のログと同じ`requestId`で出力する", async () => {
+    await request(() => raw("//x"));
+    const [warning, hook] = await waiter.waitFor(() => (lines.length >= 2 ? records() : undefined));
+    assert.equal(warning?.["msg"], "リクエストURLが不正です。");
+    assert.equal(hook?.["msg"], "フックを実行しました。");
+    assert.equal(typeof warning["requestId"], "string");
+    assert.equal(hook["requestId"], warning["requestId"]);
+  });
+
+  for (const { name, behavior } of [
+    { name: "例外をスローした場合", behavior: "throw" },
+    { name: "返却した`Promise`が拒否された場合", behavior: "reject" },
+  ] as const) {
+    it(`${name}は、エラーログを出力して後続のリクエストを処理する`, async () => {
+      hookBehavior = behavior;
+      try {
+        await request(() => fetch(`${server.baseUrl}/ok`));
+        const failure = await waiter.waitFor(() => records().find((record) => record["level"] === "error"));
+        assert.equal(failure["msg"], "onRequestEndの実行に失敗しました。");
+        assert.equal(failure["path"], "/ok");
+        assert.ok(isRecord(failure["err"]));
+        assert.equal(failure["err"]["message"], "フックの失敗");
+      } finally {
+        hookBehavior = undefined;
+      }
+      const info = await request(() => fetch(`${server.baseUrl}/ok`));
+      assert.equal(info.status, 200);
+    });
+  }
+
+  it("返却した`Promise`が完了しない場合も、後続のリクエストを処理する", async () => {
+    hookBehavior = "pending";
+    try {
+      await request(() => fetch(`${server.baseUrl}/ok`));
+    } finally {
+      hookBehavior = undefined;
+    }
+    const info = await request(() => fetch(`${server.baseUrl}/ok`));
+    assert.equal(info.status, 200);
+  });
+});
+
+describe("`createApp`: `hooks`を省略した場合", () => {
+  it("ログを出力せずにリクエストを処理する", async () => {
+    const lines: string[] = [];
+    const logger = createLogger({
+      level: "info",
+      format: "json",
+      write: (line) => {
+        lines.push(line);
+      },
+    });
+    const server = await listenTestServer(
+      createApp(
+        { "/ok": { GET: { handler: ok } } },
+        {
+          logger,
+          db: createDb("postgres://localhost/unused", createTestLogger()),
+          trustProxy: true,
+          login: TEST_LOGIN_LIMITS,
+          session: TEST_SESSION_LIMITS,
+        },
+      ),
+    );
+    const res = await fetch(`${server.baseUrl}/ok`, { headers: { connection: "close" } });
+    assert.equal(res.status, 200);
+    await res.text();
+    // サーバーの停止は接続の切断まで待機するため、停止の時点ではレスポンスの送信後の処理が完了している。
+    await server.close();
+    assert.deepEqual(lines, []);
   });
 });
